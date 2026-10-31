@@ -56,18 +56,18 @@ struct RunState {
     std::vector<float> matrix_buffer_; // the main buffer for matrix statements
 
     // current wave of activations
-    float *x; // activation at current time stamp (dim,)
-    float *xb; // same, but inside a residual branch (dim,)
-    float *xb2; // an additional buffer just for convenience (dim,)
-    float *hb; // buffer for hidden dimension in the ffn (hidden_dim,)
-    float *hb2; // buffer for hidden dimension in the ffn (hidden_dim,)
-    float *q; // query (dim,)
-    float *k; // key (dim,)
-    float *v; // value (dim,)
+    vector_view x; // activation at current time stamp (dim,)
+    vector_view xb; // same, but inside a residual branch (dim,)
+    vector_view xb2; // an additional buffer just for convenience (dim,)
+    vector_view hb; // buffer for hidden dimension in the ffn (hidden_dim,)
+    vector_view hb2; // buffer for hidden dimension in the ffn (hidden_dim,)
+    vector_view q; // query (dim,)
+    vector_view k; // key (dim,)
+    vector_view v; // value (dim,)
 
     matrix_view att; // buffer for scores/attention values (n_heads, seq_len)
 
-    float *logits; // output logits
+    vector_view logits; // output logits
 
     // kv cache
     tensor3d_view key_cache;   // (layer, seq_len, dim)
