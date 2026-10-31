@@ -1,10 +1,14 @@
 cmake_minimum_required(VERSION 4.3)
 project(Sinference)
 
+add_compile_options(-march=native)
+
 set(CMAKE_CXX_STANDARD 26)
 
 add_executable(Sinference main.cpp
         model-config.hpp
         model-config.cpp
         model-engine.cpp
-        model-engine.hpp)
+        model-engine.hpp
+        model-tokenizer.hpp
+        model-tokenizer.cpp)
