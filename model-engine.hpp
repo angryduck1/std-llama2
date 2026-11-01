@@ -10,8 +10,10 @@
 #include <experimental/simd>
 
 namespace simd_exp = std::experimental;
+constexpr size_t simd_size = simd_exp::native_simd<float>::size();
 
-void rms_norm(vector_view o, vector_view x, matrix_view weight, int size);
+void rms_norm(vector_view o, vector_view x, vector_view weight, int size);
+void matmul(vector_view xout, vector_view x, matrix_view weight, int n, int d);
 void forward(Config* p, MatrixTransformerWeights* w, RunState* s, int token, int pos);
 
 #endif //SINFERENCE_MODEL_ENGINE_HPP
