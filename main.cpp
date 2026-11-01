@@ -19,7 +19,7 @@ int main (int argc, char *argv[]) {
     fill_run_state(run_state, config);
     build_tokenizer(tokenizer_config, tokenizer_filename, config->vocab_size);
 
-    forward(config, weights, run_state, 1, 2);
+    forward(config, weights, run_state, 1, 0);
 
     delete config;
     delete run_state;
