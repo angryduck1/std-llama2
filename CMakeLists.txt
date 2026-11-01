@@ -1,7 +1,9 @@
 cmake_minimum_required(VERSION 4.3)
 project(Sinference)
 
-add_compile_options(-march=native)
+add_compile_options(-fopenmp -march=native)
+
+add_link_options(-fopenmp)
 
 set(CMAKE_CXX_STANDARD 26)
 
