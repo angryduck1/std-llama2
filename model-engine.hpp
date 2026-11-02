@@ -14,6 +14,8 @@ constexpr size_t simd_size = simd_exp::native_simd<float>::size();
 
 void rms_norm(vector_view o, vector_view x, vector_view weight, int size);
 void matmul(vector_view xout, vector_view x, matrix_view weight, int n, int d);
+void eval_init(std::vector<float>* eval_buffer_, matrix_view fcr, matrix_view fci, int head_size, int n, int max_seq_len);
+void rope(vector_view q, vector_view k, int head_size, int n, int d, int pos);
 void forward(Config* p, MatrixTransformerWeights* w, RunState* s, int token, int pos);
 
 #endif //SINFERENCE_MODEL_ENGINE_HPP
