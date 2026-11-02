@@ -54,6 +54,7 @@ struct MatrixTransformerWeights {
 struct RunState {
     std::vector<float> buffer_; // the main buffer for much statements
     std::vector<float> matrix_buffer_; // the main buffer for matrix statements
+    std::vector<float> eval_buffer_; // evaluate fcr fci freq buffer
 
     // current wave of activations
     vector_view x; // activation at current time stamp (dim,)
@@ -72,6 +73,11 @@ struct RunState {
     // kv cache
     tensor3d_view key_cache;   // (layer, seq_len, dim)
     tensor3d_view value_cache; // (layer, seq_len, dim)
+
+    // eval metrics
+
+    matrix_view fcr; // (seq_len, dim) cos x
+    matrix_view fci; // (seq_len, dim) sin y
 };
 
 void read_config(const char* binary_filename, Config* config, int* fd, ssize_t* file_size, char* data, MatrixTransformerWeights *weights); // v1 only

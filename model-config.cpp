@@ -4,6 +4,8 @@
 
 #include "model-config.hpp"
 
+#include <cmath>
+
 void memory_map_weights(MatrixTransformerWeights *w, Config* p, float* ptr, int shared_weights) {
     const int head_size = p->dim / p->n_heads;
 
@@ -97,12 +99,15 @@ void read_config(const char* binary_filename, Config* config, int* fd, ssize_t* 
 
 void fill_run_state(RunState* s, Config* p) {
     const int kv_dim = (p->dim * p->n_kv_heads) / p->n_heads;
+    const int head_size = p->dim / p->n_heads;
 
     const size_t total = p->dim * 6 + p->hidden_dim * 2 + p->vocab_size;
     const size_t total_matrix = p->n_heads * p->seq_len + (p->n_layers * (p->seq_len * kv_dim)) + (p->n_layers * (p->seq_len * kv_dim));
+    const size_t total_eval = ((p->dim / head_size) * 2) * p->seq_len;
 
     s->buffer_ = std::vector<float>(total);
     s->matrix_buffer_ = std::vector<float>(total_matrix);
+    s->eval_buffer_ = std::vector<float>(total_eval);
 
     float* pbv = s->buffer_.data(); // pointer vector view
     float* pbm = s->matrix_buffer_.data(); // pointer matrix and tensor view
