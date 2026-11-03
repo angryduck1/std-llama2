@@ -82,23 +82,23 @@ void matmul(vector_view xout, vector_view x, matrix_view weight, int n, int d) {
     }
 }
 
-void eval_init(std::vector<float> *eval_buffer_, matrix_view fcr, matrix_view fci, int head_size,
+void eval_init(std::vector<float> *eval_buffer_, matrix_view &fcr, matrix_view &fci, int head_size,
                int n, int max_seq_len) {
-    const size_t total_eval = n * 2 * max_seq_len;
-    const size_t total_freq = head_size / 2;
+    const size_t half_head = head_size / 2;
+    const size_t total_eval = (half_head * max_seq_len) * 2;
 
     const float base_log = std::log(10000.0f); // change it in future
 
-    *eval_buffer_ = std::vector<float>(total_eval);
+    eval_buffer_->resize(total_eval);
 
-    float* pbe = eval_buffer_->data();
+    float *pbe = eval_buffer_->data();
 
-    fcr = matrix_view(pbe, max_seq_len, n);
-    pbe += max_seq_len * n;
+    fcr = matrix_view(pbe, max_seq_len, half_head);
+    pbe += max_seq_len * half_head;
 
-    fci = matrix_view(pbe, max_seq_len, n);
+    fci = matrix_view(pbe, max_seq_len, half_head);
 
-    auto freq_buffer = std::vector<float>(total_freq);
+    auto freq_buffer = std::vector<float>(half_head);
     const float *freq_buffer_ptr = freq_buffer.data();
 
     float *fcr_ptr_base = fcr.data_handle();
@@ -111,23 +111,23 @@ void eval_init(std::vector<float> *eval_buffer_, matrix_view fcr, matrix_view fc
 
 #pragma omp parallel for
     for (int i = 0; i < max_seq_len; i++) {
-        float *fcr_row_ptr = fcr_ptr_base + (i * n);
-        float *fci_row_ptr = fci_ptr_base + (i * n);
+        float *fcr_row_ptr = fcr_ptr_base + (i * half_head);
+        float *fci_row_ptr = fci_ptr_base + (i * half_head);
 
         int j = 0;
 
-        for (; j + simd_size <= n; j += simd_size) {
+        for (; j + simd_size <= half_head; j += simd_size) {
             simd_exp::native_simd<float> val_vec;
 
-            for (size_t x = 0; x < simd_exp::native_simd<float>::size(); ++x) {
-                const int abs_j = (j + static_cast<int>(x)) % head_size;
-                val_vec[x] = freq_buffer_ptr[abs_j / 2] * static_cast<float>(i);
-            }
+            val_vec.copy_from(freq_buffer_ptr + j, simd_exp::element_aligned);
+
+            val_vec *= static_cast<float>(i);
 
             simd_exp::native_simd<float> fcr_vec;
             simd_exp::native_simd<float> fci_vec;
 
-            for (size_t x = 0; x < simd_exp::native_simd<float>::size(); ++x) { // compiler is optimize this. i use it because clangd bad work with cos/sin.
+            for (size_t x = 0; x < simd_exp::native_simd<float>::size(); ++x) {
+                // compiler is optimize this. i use it because clangd bad work with cos/sin.
                 fcr_vec[x] = std::cos(val_vec[x]);
                 fci_vec[x] = std::sin(val_vec[x]);
             }
@@ -136,9 +136,8 @@ void eval_init(std::vector<float> *eval_buffer_, matrix_view fcr, matrix_view fc
             fci_vec.copy_to(fci_row_ptr + j, simd_exp::element_aligned);
         }
 
-        for (; j < n; ++j) {
-            const int abs_j = j % head_size;
-            const float val = freq_buffer[abs_j / 2] * static_cast<float>(i);
+        for (; j < half_head; ++j) {
+            const float val = freq_buffer_ptr[j] * static_cast<float>(i);
 
             fcr_row_ptr[j] = std::cos(val);
             fci_row_ptr[j] = std::sin(val);
@@ -146,8 +145,69 @@ void eval_init(std::vector<float> *eval_buffer_, matrix_view fcr, matrix_view fc
     }
 }
 
-void rope(vector_view q, vector_view k, int head_size, int n, int d, int pos) {
+void rope(vector_view q, vector_view k, vector_view fcr, vector_view fci, int head_size, int n_heads, int n_kv_heads) {
+// my own realization of rope (that`s was crazy...)
+    const size_t half_head = head_size / 2; // because x and y in one
 
+    const float *fcr_pointer = fcr.data_handle();
+    const float *fci_pointer = fci.data_handle();
+
+    float *q_pointer = q.data_handle();
+    float *k_pointer = k.data_handle();
+
+    // total sum of every existed heads
+    const int total_heads = n_heads + n_kv_heads;
+
+#pragma omp parallel for
+    for (size_t h = 0; h < total_heads; ++h) {
+        // as example 0-5 (q_pointer), 6-11 (k_pointer).
+        // n_heads for q, n_kv_heads for k.
+
+        float *vec = h < n_heads
+                         ? q_pointer + static_cast<size_t>(h) * static_cast<size_t>(head_size)
+                         : k_pointer + static_cast<size_t>(h - n_heads) * static_cast<size_t>(head_size);
+        size_t j = 0;
+
+        for (; j + simd_size <= half_head; j += simd_size) {
+            simd_exp::native_simd<float> v0_vec;
+            simd_exp::native_simd<float> v1_vec;
+
+            for (size_t x = 0; x < simd_size; ++x) {
+                const size_t pair = j + x;
+
+                v0_vec[x] = vec[2 * pair];
+                v1_vec[x] = vec[2 * pair + 1];
+            }
+
+            simd_exp::native_simd<float> fcr_vec;
+            simd_exp::native_simd<float> fci_vec;
+
+            fcr_vec.copy_from(fcr_pointer + j, simd_exp::element_aligned);
+            fci_vec.copy_from(fci_pointer + j, simd_exp::element_aligned);
+
+            simd_exp::native_simd<float> v0_fcr_vec = v0_vec * fcr_vec;
+            simd_exp::native_simd<float> v0_fci_vec = v0_vec * fci_vec;
+
+            simd_exp::native_simd<float> v1_fcr_vec = v1_vec * fcr_vec;
+            simd_exp::native_simd<float> v1_fci_vec = v1_vec * fci_vec;
+
+            for (size_t x = 0; x < simd_size; ++x) {
+                vec[2 * (j + x)] = v0_fcr_vec[x] - v1_fci_vec[x];
+                vec[2 * (j + x) + 1] = v0_fci_vec[x] + v1_fcr_vec[x];
+            }
+        }
+
+        for (; j < half_head; ++j) {
+            const float v0 = vec[2 * j];
+            const float v1 = vec[2 * j + 1];
+
+            const float fcr_val = fcr_pointer[j];
+            const float fci_val = fci_pointer[j];
+
+            vec[2 * j] = v0 * fcr_val - v1 * fci_val;
+            vec[2 * j + 1] = v0 * fci_val + v1 * fcr_val;
+        }
+    }
 }
 
 void forward(Config *p, MatrixTransformerWeights *w, RunState *s, int token, int pos) {
@@ -165,10 +225,11 @@ void forward(Config *p, MatrixTransformerWeights *w, RunState *s, int token, int
         s->k = std::submdspan(s->key_cache, l, pos, std::full_extent);
         s->v = std::submdspan(s->value_cache, l, pos, std::full_extent);
 
-        matmul(s->q, s->xb, std::submdspan(w->wq, l, std::full_extent, std::full_extent), p->dim, kv_dim);
+        matmul(s->q, s->xb, std::submdspan(w->wq, l, std::full_extent, std::full_extent), p->dim, p->dim);
         matmul(s->k, s->xb, std::submdspan(w->wk, l, std::full_extent, std::full_extent), p->dim, kv_dim);
         matmul(s->v, s->xb, std::submdspan(w->wv, l, std::full_extent, std::full_extent), p->dim, kv_dim);
 
-        rope(s->q, s->k, head_size, p->dim, kv_dim, pos);
+        rope(s->q, s->k, std::submdspan(s->fcr, pos, std::full_extent), std::submdspan(s->fci, pos, std::full_extent),
+             head_size, p->n_heads, p->n_kv_heads);
     }
 }
