@@ -50,6 +50,52 @@ static void rms_norm(vector_view o, vector_view x, vector_view weight, const flo
     }
 }
 
+static void safe_softmax(vector_view x, size_t size) {
+    auto r = std::ranges::subrange(x.data_handle(), x.data_handle() + x.size());
+    auto max_val = *std::ranges::max_element(r); // C++ 23, i want try it
+
+    float* x_pointer = x.data_handle();
+
+    simd_exp::native_simd<float> sum_acc(0.0f);
+
+    size_t j = 0;
+    for (; j + simd_size <= size; j += simd_size) {
+        simd_exp::native_simd<float> vec_x;
+        vec_x.copy_from(x_pointer + j, simd_exp::element_aligned);
+
+        vec_x -= max_val;
+        vec_x = simd_exp::exp(vec_x);
+
+        vec_x.copy_to(x_pointer + j, simd_exp::element_aligned);
+
+        sum_acc += vec_x;
+    }
+
+    float sum = simd_exp::reduce(sum_acc, std::plus<>());
+
+    for (; j < size; ++j) {
+        x_pointer[j] = std::expf(x_pointer[j] - max_val);
+        sum += x_pointer[j];
+    }
+
+    float inv_sum = 1.0f / sum;
+    simd_exp::native_simd<float> vec_inv_sum(inv_sum);
+
+    j = 0;
+    for (; j + simd_size <= size; j += simd_size) {
+        simd_exp::native_simd<float> vec_x;
+        vec_x.copy_from(x_pointer + j, simd_exp::element_aligned);
+
+        vec_x *= vec_inv_sum;
+
+        vec_x.copy_to(x_pointer + j, simd_exp::element_aligned);
+    }
+
+    for (; j < size; ++j) {
+        x_pointer[j] *= inv_sum;
+    }
+}
+
 void matmul(vector_view xout, vector_view x, matrix_view weight, int n, int d) {
     const float *x_pointer = x.data_handle();
     const float *weight_base_pointer = weight.data_handle();
@@ -286,6 +332,8 @@ void multi_head_attention(matrix_view att, matrix_view key_cache, matrix_view va
             // score saving for t
             att_pointer[t] = score * sqr_head_size;
         }
+
+        safe_softmax(std::submdspan(att, h, std::full_extent), pos + 1);
     }
 }
 

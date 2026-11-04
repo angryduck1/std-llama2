@@ -8,11 +8,13 @@
 #include "model-config.hpp"
 #include <cmath>
 #include <experimental/simd>
+#include <ranges>
 
 namespace simd_exp = std::experimental;
 constexpr size_t simd_size = simd_exp::native_simd<float>::size();
 
-void rms_norm(vector_view o, vector_view x, vector_view weight, int size);
+static void rms_norm(vector_view o, vector_view x, vector_view weight, int size);
+static void safe_softmax(vector_view x);
 void matmul(vector_view xout, vector_view x, matrix_view weight, int n, int d);
 void eval_init(std::vector<float>* eval_buffer_, matrix_view& fcr, matrix_view& fci, int head_size, int n, int max_seq_len);
 void rope(vector_view q, vector_view k, vector_view fcr, vector_view fci, int head_size, int n_heads, int n_kv_heads);
