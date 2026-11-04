@@ -210,6 +210,85 @@ void rope(vector_view q, vector_view k, vector_view fcr, vector_view fci, int he
     }
 }
 
+void multi_head_attention(matrix_view att, matrix_view key_cache, matrix_view value_cache, vector_view q, vector_view k, int head_size, int n_heads, int kv_dim, int kv_mul, int max_seq_len, int pos) {
+    const float sqr_head_size = 1.0f / std::sqrtf(static_cast<float>(head_size));
+
+#pragma omp parallel for
+    for (size_t h = 0; h < n_heads; ++h) {
+        const float* q_pointer = q.data_handle() + h * static_cast<size_t>(head_size);
+        float* att_pointer = att.data_handle() + h * static_cast<size_t>(max_seq_len);
+
+        size_t t = 0;
+        const size_t kv_h = (h / kv_mul) * head_size;
+
+        for (; t + 1 <= pos; t += 2) { // the optimize step. memory ec. maybe i scale it (???) idk.
+            // GQA
+            const float* key_cache_pointer_1 = key_cache.data_handle() + t * kv_dim + kv_h;
+            const float* key_cache_pointer_2 = key_cache.data_handle() + (t + 1) * kv_dim + kv_h;
+
+            simd_exp::native_simd<float> score_acc_1(0.0f);
+            simd_exp::native_simd<float> score_acc_2(0.0f);
+
+            size_t i = 0;
+            for (; i + simd_size <= head_size; i += simd_size) {
+                simd_exp::native_simd<float> q_vec;
+                q_vec.copy_from(q_pointer + i, simd_exp::element_aligned);
+
+                simd_exp::native_simd<float> k_vec_1;
+                k_vec_1.copy_from(key_cache_pointer_1 + i, simd_exp::element_aligned);
+
+                simd_exp::native_simd<float> k_vec_2;
+                k_vec_2.copy_from(key_cache_pointer_2 + i, simd_exp::element_aligned);
+
+                score_acc_1 = simd_exp::fma(q_vec, k_vec_1, score_acc_1);
+                score_acc_2 = simd_exp::fma(q_vec, k_vec_2, score_acc_2);
+            }
+
+            // reduce sum of score_acc_1 and score_acc_2
+            float score_1 = simd_exp::reduce(score_acc_1, std::plus<>());
+            float score_2 = simd_exp::reduce(score_acc_2, std::plus<>());
+
+            // tail
+            for (; i < head_size; ++i) {
+                score_1 += q_pointer[i] * key_cache_pointer_1[i];
+                score_2 += q_pointer[i] * key_cache_pointer_2[i];
+            }
+
+            // score saving for t and t + 1
+            att_pointer[t] = score_1 * sqr_head_size;
+            att_pointer[t + 1] = score_2 * sqr_head_size;
+        }
+
+        // last t
+        if (t <= pos) {
+            const float* key_cache_pointer = key_cache.data_handle() + t * kv_dim + kv_h;
+
+            simd_exp::native_simd<float> score_acc(0.0f);
+
+            size_t i = 0;
+            for (; i + simd_size <= head_size; i += simd_size) {
+                simd_exp::native_simd<float> q_vec;
+                q_vec.copy_from(q_pointer + i, simd_exp::element_aligned);
+
+                simd_exp::native_simd<float> k_vec;
+                k_vec.copy_from(key_cache_pointer + i, simd_exp::element_aligned);
+
+                score_acc = simd_exp::fma(q_vec, k_vec, score_acc);
+            }
+
+            float score = simd_exp::reduce(score_acc, std::plus<>());
+
+            // tail
+            for (; i < head_size; ++i) {
+                score += q_pointer[i] * key_cache_pointer[i];
+            }
+
+            // score saving for t
+            att_pointer[t] = score * sqr_head_size;
+        }
+    }
+}
+
 void forward(Config *p, MatrixTransformerWeights *w, RunState *s, int token, int pos) {
     const int kv_dim = (p->dim * p->n_kv_heads) / p->n_heads;
     const int kv_mul = p->n_heads / p->n_kv_heads;
@@ -231,5 +310,7 @@ void forward(Config *p, MatrixTransformerWeights *w, RunState *s, int token, int
 
         rope(s->q, s->k, std::submdspan(s->fcr, pos, std::full_extent), std::submdspan(s->fci, pos, std::full_extent),
              head_size, p->n_heads, p->n_kv_heads);
+
+        multi_head_attention(s->att, std::submdspan(s->key_cache, l, std::full_extent, std::full_extent), std::submdspan(s->value_cache, l, std::full_extent, std::full_extent), s->q, s->k, head_size, p->n_heads, kv_dim, kv_mul, p->seq_len, pos);
     }
 }
