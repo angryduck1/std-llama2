@@ -8,14 +8,14 @@ int main (int argc, char *argv[]) {
     auto* weights = new MatrixTransformerWeights;
     auto* fd = new int;
     auto* file_size = new ssize_t;
-    auto* data = new char;
+    char* data = nullptr;
 
     auto* run_state = new RunState;
 
     auto* tokenizer_filename = "tokenizer.bin";
     auto* tokenizer_config = new Tokenizer;
 
-    read_config(binary_filename, config, fd, file_size, data, weights);
+    read_config(binary_filename, config, fd, file_size, &data, weights);
     fill_run_state(run_state, config);
     build_tokenizer(tokenizer_config, tokenizer_filename, config->vocab_size);
 
@@ -28,5 +28,4 @@ int main (int argc, char *argv[]) {
     delete weights;
     delete fd;
     delete file_size;
-    delete data;
 }
