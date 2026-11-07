@@ -118,10 +118,10 @@ void fill_run_state(RunState* s, Config* p) {
     s->xb2 = vector_view(pbv, p->dim);
     pbv += p->dim;
 
-    s->hb = vector_view(pbv, p->dim);
+    s->hb = vector_view(pbv, p->hidden_dim);
     pbv += p->hidden_dim;
 
-    s->hb2 = vector_view(pbv, p->dim);
+    s->hb2 = vector_view(pbv, p->hidden_dim);
     pbv += p->hidden_dim;
 
     s->q = vector_view(pbv, p->dim);
