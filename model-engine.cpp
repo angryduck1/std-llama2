@@ -4,7 +4,7 @@
 
 #include "model-engine.hpp"
 
-static void rms_norm(const vector_view o, const vector_view x, const vector_view weight, const float size) {
+static void rms_norm(const vector_view o, const vector_view x, const vector_view weight, const int size) {
     simd_exp::native_simd<float> ss_acc(0.0f); // ss simd accumulator
 
     const float *x_base_pointer = x.data_handle();
@@ -108,8 +108,7 @@ static void matmul(const vector_view xout, const vector_view x, const matrix_vie
 
         const float *weight_pointer = weight_base_pointer + (i * n);
 
-        int j = 0;
-
+        size_t j = 0;
         for (; j + simd_size <= n; j += simd_size) {
             simd_exp::native_simd<float> vec_x;
             vec_x.copy_from(x_pointer + j, simd_exp::element_aligned);
@@ -402,6 +401,59 @@ void multi_head_attention(matrix_view att, matrix_view key_cache, matrix_view va
     }
 }
 
+static void residual_connection(const vector_view x, const vector_view xb, const int n) {
+    float* x_pointer = x.data_handle();
+    const float* xb_pointer = xb.data_handle();
+
+    size_t j = 0;
+    for (; j + simd_size <= n; j += simd_size) {
+        simd_exp::native_simd<float> vec_x;
+        simd_exp::native_simd<float> xb_vec;
+
+        xb_vec.copy_from(xb_pointer + j, simd_exp::element_aligned);
+        vec_x.copy_from(x_pointer + j, simd_exp::element_aligned);
+
+        xb_vec += vec_x;
+
+        vec_x.copy_to(x_pointer + j, simd_exp::element_aligned);
+    }
+
+    for (; j < n; ++j) {
+        x_pointer[j] += xb_pointer[j];
+    }
+}
+
+static void swi_glu(const vector_view hb, const vector_view hb2, const int d) {
+    float* hb_pointer = hb.data_handle();
+    const float* hb2_pointer = hb2.data_handle();
+
+    const simd_exp::native_simd<float> negative_num_vec(-1.0f);
+
+    size_t j = 0;
+    for (; j + simd_size <= d; j += simd_size) {
+        simd_exp::native_simd<float> hb_vec;
+        simd_exp::native_simd<float> hb2_vec;
+
+        hb_vec.copy_from(hb_pointer + j, simd_exp::element_aligned);
+        hb2_vec.copy_from(hb2_pointer + j, simd_exp::element_aligned);
+
+        // siLU func
+        hb_vec *= (1.0f / (1.0f + simd_exp::exp(hb_vec * negative_num_vec)));
+        // elementwise multiply with w3(x) or up(x)
+        hb_vec *= hb2_vec;
+
+        hb_vec.copy_to(hb_pointer + j, simd_exp::element_aligned);
+    }
+
+    for (; j < d; ++j) {
+        float val = hb_pointer[j];
+        val *= (1.0f / (1.0f + expf(-val)));
+
+        val *= hb2_pointer[j];
+        hb_pointer[j] = val;
+    }
+}
+
 void forward(const Config *p, const MatrixTransformerWeights *w, RunState *s, const int token, const int pos) {
     const int kv_dim = (p->dim * p->n_kv_heads) / p->n_heads;
     const int kv_mul = p->n_heads / p->n_kv_heads;
@@ -409,7 +461,9 @@ void forward(const Config *p, const MatrixTransformerWeights *w, RunState *s, co
 
     eval_init(&s->eval_buffer_, s->fcr, s->fci, head_size, p->dim, p->seq_len);
 
-    s->x = std::submdspan(w->token_embedding_table, token, std::full_extent);
+    const auto x_embedding = std::submdspan(w->token_embedding_table, token, std::full_extent);
+    std::memcpy(s->x.data_handle(), x_embedding.data_handle(),
+                static_cast<size_t>(p->dim) * sizeof(float));
 
     for (unsigned long long l = 0; l < p->n_layers; l++) {
         rms_norm(s->xb, s->x, std::submdspan(w->rms_att_weight, l, std::full_extent), static_cast<float>(p->dim));
@@ -427,5 +481,24 @@ void forward(const Config *p, const MatrixTransformerWeights *w, RunState *s, co
         multi_head_attention(s->att, std::submdspan(s->key_cache, l, std::full_extent, std::full_extent),
                              std::submdspan(s->value_cache, l, std::full_extent, std::full_extent), s->q, s->xb,
                              head_size, p->n_heads, kv_dim, kv_mul, p->seq_len, pos);
+
+        // final matmul to get the output of the attention
+        matmul(s->xb2, s->xb, std::submdspan(w->wo, l, std::full_extent, std::full_extent), p->dim, p->dim);
+
+        residual_connection(s->x, s->xb2, p->dim);
+
+        // final (in this layer) rms norm for x
+        rms_norm(s->xb, s->x, std::submdspan(w->rms_ffn_weight, l, std::full_extent), static_cast<float>(p->dim));
+
+        // hidden layers mul, output hidden_dim
+        matmul(s->hb, s->xb, std::submdspan(w->w1, l, std::full_extent, std::full_extent), p->dim, p->hidden_dim);
+        matmul(s->hb2, s->xb, std::submdspan(w->w3, l, std::full_extent, std::full_extent), p->dim, p->hidden_dim);
+
+        swi_glu(s->hb, s->hb2, p->hidden_dim);
+
+        // final matmul w2 (down) to get the output of the ffn
+        matmul(s->xb, s->hb, std::submdspan(w->w2, l, std::full_extent, std::full_extent), p->hidden_dim, p->dim);
+
+        residual_connection(s->x, s->xb, p->dim);
     }
 }
