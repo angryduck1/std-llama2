@@ -79,9 +79,9 @@ struct RunState {
     matrix_view fci; // (seq_len, dim) sin y
 };
 
-void read_config(const char* binary_filename, Config* config, int* fd, ssize_t* file_size, char* data, MatrixTransformerWeights *weights); // v1 only
+void read_config(const char* binary_filename, Config* config, int* fd, ssize_t* file_size, char** data, MatrixTransformerWeights *weights); // v1 only
 void memory_map_weights(MatrixTransformerWeights *w, Config* p, float* ptr, int shared_weights);
-void mun_map_weights(char *data, const ssize_t *file_size, int* fd);
+void mun_map_weights(char *data, const ssize_t *file_size, const int* fd);
 void fill_run_state(RunState* s, Config* p);
 
 #endif //SINFERENCE_MODEL_CONFIG_H

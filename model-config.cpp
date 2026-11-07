@@ -55,7 +55,7 @@ void memory_map_weights(MatrixTransformerWeights *w, Config* p, float* ptr, int 
     }
 }
 
-void read_config(const char* binary_filename, Config* config, int* fd, ssize_t* file_size, char* data, MatrixTransformerWeights* weights) {
+void read_config(const char* binary_filename, Config* config, int* fd, ssize_t* file_size, char** data, MatrixTransformerWeights* weights) {
     FILE *file = fopen(binary_filename, "rb");
 
     if (!file) {
@@ -84,15 +84,14 @@ void read_config(const char* binary_filename, Config* config, int* fd, ssize_t* 
         exit(EXIT_FAILURE);
     }
 
-    data = static_cast<char*>(mmap(nullptr, *file_size, PROT_READ, MAP_PRIVATE, *fd, 0));
+    *data = static_cast<char*>(mmap(nullptr, *file_size, PROT_READ, MAP_PRIVATE, *fd, 0));
 
-    if (data == MAP_FAILED) {
+    if (*data == MAP_FAILED) {
         std::cerr << "Error mapping file " << binary_filename << std::endl;
         exit(EXIT_FAILURE);
     }
 
-    auto* weights_ptr = reinterpret_cast<float*>(data + sizeof(Config));
-
+    auto* weights_ptr = reinterpret_cast<float*>(*data + sizeof(Config));
     memory_map_weights(weights, config, weights_ptr, shared_weights);
 }
 
@@ -146,7 +145,7 @@ void fill_run_state(RunState* s, Config* p) {
     pbm += p->n_heads * p->seq_len;
 }
 
-void mun_map_weights(char *data, const ssize_t *file_size, int* fd) {
-    if (data != MAP_FAILED) { munmap(data, *file_size); }
+void mun_map_weights(char *data, const ssize_t *file_size, const int* fd) {
+    if (data != nullptr && data != MAP_FAILED) { munmap(data, *file_size); }
     if (*fd != -1) { close(*fd); }
 }
