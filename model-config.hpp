@@ -41,9 +41,9 @@ struct MatrixTransformerWeights {
     tensor3d_view wv; // (layer, dim, n_kv_heads * head_size)
     tensor3d_view wo; // (layer, n_heads * head_size, dim)
     // weights for ffn
-    tensor3d_view w1; // (layer, hidden_dim, dim)
-    tensor3d_view w2; // (layer, dim, hidden_dim)
-    tensor3d_view w3; // (layer, hidden_dim, dim)
+    tensor3d_view w1; // (layer, hidden_dim, dim) gate
+    tensor3d_view w2; // (layer, dim, hidden_dim) down
+    tensor3d_view w3; // (layer, hidden_dim, dim) up
     // final rmsnorm
     vector_view rms_final_weight; // (dim,)
     // (optional) classifier weights for the logits, on the last layer
@@ -60,8 +60,8 @@ struct RunState {
     vector_view x; // activation at current time stamp (dim,)
     vector_view xb; // same, but inside a residual branch (dim,)
     vector_view xb2; // an additional buffer just for convenience (dim,)
-    vector_view hb; // buffer for hidden dimension in the ffn (hidden_dim,)
-    vector_view hb2; // buffer for hidden dimension in the ffn (hidden_dim,)
+    vector_view hb; // buffer for hidden dimension in the ffn (hidden_dim,) gate
+    vector_view hb2; // buffer for hidden dimension in the ffn (hidden_dim,) up
     vector_view q; // query (dim,)
     vector_view k; // key (dim,)
     vector_view v; // value (dim,)
@@ -75,7 +75,6 @@ struct RunState {
     tensor3d_view value_cache; // (layer, seq_len, dim)
 
     // eval metrics
-
     matrix_view fcr; // (seq_len, dim) cos x
     matrix_view fci; // (seq_len, dim) sin y
 };
