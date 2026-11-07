@@ -11,8 +11,6 @@ void build_tokenizer(Tokenizer* t, const char* tokenizer_path, const int vocab_s
     t->scores_buffer_ = std::vector<float>(t->vocab_size);
     t->sorted_vocab = std::vector<TokenIndex>(t->vocab_size);
 
-    t->byte_pool_buffer_.reserve(vocab_size * (t->max_token_length + 1));
-
     for (int i = 0; i < 256; i++) {
         t->byte_pieces[i * 2] = static_cast<unsigned char>(i);
         t->byte_pieces[i * 2 + 1] = '\0';
@@ -29,6 +27,8 @@ void build_tokenizer(Tokenizer* t, const char* tokenizer_path, const int vocab_s
         std::cerr << "Failed read max_token_length" << std::endl;
         exit(EXIT_FAILURE);
     }
+
+    t->byte_pool_buffer_.reserve(vocab_size * (t->max_token_length + 1));
 
     int len;
 
