@@ -15,7 +15,7 @@ namespace simd_exp = std::experimental;
 constexpr size_t simd_size = simd_exp::native_simd<float>::size();
 
 static void rms_norm(vector_view o, vector_view x, vector_view weight, int size);
-static void safe_softmax(vector_view x, size_t size);
+void safe_softmax(vector_view x, size_t size);
 static void matmul(vector_view xout, vector_view x, const matrix_view &weight, int n, int d);
 static void residual_connection(vector_view x, vector_view xb, int n);
 static void swi_glu(vector_view hb, vector_view hb2, int d);

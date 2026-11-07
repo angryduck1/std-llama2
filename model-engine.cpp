@@ -50,7 +50,7 @@ static void rms_norm(const vector_view o, const vector_view x, const vector_view
     }
 }
 
-static void safe_softmax(const vector_view x, const size_t size) {
+void safe_softmax(const vector_view x, const size_t size) {
     auto r = std::ranges::subrange(x.data_handle(), x.data_handle() + size);
     auto max_val = *std::ranges::max_element(r); // C++ 23, i want try it
 
@@ -415,7 +415,7 @@ static void residual_connection(const vector_view x, const vector_view xb, const
 
         xb_vec += vec_x;
 
-        vec_x.copy_to(x_pointer + j, simd_exp::element_aligned);
+        xb_vec.copy_to(x_pointer + j, simd_exp::element_aligned);
     }
 
     for (; j < n; ++j) {
@@ -462,6 +462,7 @@ void forward(const Config *p, const MatrixTransformerWeights *w, RunState *s, co
     eval_init(&s->eval_buffer_, s->fcr, s->fci, head_size, p->dim, p->seq_len);
 
     const auto x_embedding = std::submdspan(w->token_embedding_table, token, std::full_extent);
+
     std::memcpy(s->x.data_handle(), x_embedding.data_handle(),
                 static_cast<size_t>(p->dim) * sizeof(float));
 
@@ -501,4 +502,9 @@ void forward(const Config *p, const MatrixTransformerWeights *w, RunState *s, co
 
         residual_connection(s->x, s->xb, p->dim);
     }
+
+    // final rms norm
+    rms_norm(s->x, s->x, w->rms_final_weight, p->dim);
+
+    matmul(s->logits, s->x, w->wcls, p->dim, p->vocab_size); // logits output (token probabilities)
 }
