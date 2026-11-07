@@ -4,7 +4,7 @@
 
 #include "model-engine.hpp"
 
-static void rms_norm(vector_view o, vector_view x, vector_view weight, const float size) {
+static void rms_norm(const vector_view o, const vector_view x, const vector_view weight, const float size) {
     simd_exp::native_simd<float> ss_acc(0.0f); // ss simd accumulator
 
     const float *x_base_pointer = x.data_handle();
@@ -50,15 +50,16 @@ static void rms_norm(vector_view o, vector_view x, vector_view weight, const flo
     }
 }
 
-static void safe_softmax(vector_view x, size_t size) {
-    auto r = std::ranges::subrange(x.data_handle(), x.data_handle() + x.size());
+static void safe_softmax(const vector_view x, const size_t size) {
+    auto r = std::ranges::subrange(x.data_handle(), x.data_handle() + size);
     auto max_val = *std::ranges::max_element(r); // C++ 23, i want try it
 
-    float* x_pointer = x.data_handle();
+    float *x_pointer = x.data_handle();
 
     simd_exp::native_simd<float> sum_acc(0.0f);
 
     size_t j = 0;
+    // calc e^(x - max_x)
     for (; j + simd_size <= size; j += simd_size) {
         simd_exp::native_simd<float> vec_x;
         vec_x.copy_from(x_pointer + j, simd_exp::element_aligned);
@@ -73,13 +74,14 @@ static void safe_softmax(vector_view x, size_t size) {
 
     float sum = simd_exp::reduce(sum_acc, std::plus<>());
 
+    // tail or if pos < simd_size
     for (; j < size; ++j) {
         x_pointer[j] = std::expf(x_pointer[j] - max_val);
         sum += x_pointer[j];
     }
 
-    float inv_sum = 1.0f / sum;
-    simd_exp::native_simd<float> vec_inv_sum(inv_sum);
+    float inv_sum = 1.0f / sum; // optimize for simd
+    const simd_exp::native_simd<float> vec_inv_sum(inv_sum);
 
     j = 0;
     for (; j + simd_size <= size; j += simd_size) {
@@ -96,12 +98,12 @@ static void safe_softmax(vector_view x, size_t size) {
     }
 }
 
-void matmul(vector_view xout, vector_view x, matrix_view weight, int n, int d) {
+static void matmul(const vector_view xout, const vector_view x, const matrix_view &weight, const int n, const int d) {
     const float *x_pointer = x.data_handle();
     const float *weight_base_pointer = weight.data_handle();
 
 #pragma omp parallel for
-    for (int i = 0; i < d; i++) {
+    for (size_t i = 0; i < d; i++) {
         simd_exp::native_simd<float> val_acc(0.0f);
 
         const float *weight_pointer = weight_base_pointer + (i * n);
@@ -128,7 +130,7 @@ void matmul(vector_view xout, vector_view x, matrix_view weight, int n, int d) {
     }
 }
 
-void eval_init(std::vector<float> *eval_buffer_, matrix_view &fcr, matrix_view &fci, int head_size,
+void eval_init(std::vector<float> *eval_buffer_, matrix_view &fcr, matrix_view &fci, const int head_size,
                int n, int max_seq_len) {
     const size_t half_head = head_size / 2;
     const size_t total_eval = (half_head * max_seq_len) * 2;
@@ -151,12 +153,12 @@ void eval_init(std::vector<float> *eval_buffer_, matrix_view &fcr, matrix_view &
     float *fci_ptr_base = fci.data_handle();
 
 #pragma omp simd
-    for (int i = 0; i < head_size; i += 2) {
+    for (size_t i = 0; i < head_size; i += 2) {
         freq_buffer[i / 2] = std::exp(-(static_cast<float>(i) / static_cast<float>(head_size)) * base_log);
     }
 
 #pragma omp parallel for
-    for (int i = 0; i < max_seq_len; i++) {
+    for (size_t i = 0; i < max_seq_len; i++) {
         float *fcr_row_ptr = fcr_ptr_base + (i * half_head);
         float *fci_row_ptr = fci_ptr_base + (i * half_head);
 
@@ -191,8 +193,9 @@ void eval_init(std::vector<float> *eval_buffer_, matrix_view &fcr, matrix_view &
     }
 }
 
-void rope(vector_view q, vector_view k, vector_view fcr, vector_view fci, int head_size, int n_heads, int n_kv_heads) {
-// my own realization of rope (that`s was crazy...)
+void rope(const vector_view q, const vector_view k, const vector_view fcr, const vector_view fci, const int head_size,
+          const int n_heads, const int n_kv_heads) {
+    // my own realization of rope (that`s was crazy...)
     const size_t half_head = head_size / 2; // because x and y in one
 
     const float *fcr_pointer = fcr.data_handle();
@@ -256,21 +259,24 @@ void rope(vector_view q, vector_view k, vector_view fcr, vector_view fci, int he
     }
 }
 
-void multi_head_attention(matrix_view att, matrix_view key_cache, matrix_view value_cache, vector_view q, vector_view k, int head_size, int n_heads, int kv_dim, int kv_mul, int max_seq_len, int pos) {
+void multi_head_attention(matrix_view att, matrix_view key_cache, matrix_view value_cache, vector_view q,
+                          vector_view xb, int head_size, int n_heads, int kv_dim, int kv_mul, int max_seq_len,
+                          int pos) {
     const float sqr_head_size = 1.0f / std::sqrtf(static_cast<float>(head_size));
 
 #pragma omp parallel for
     for (size_t h = 0; h < n_heads; ++h) {
-        const float* q_pointer = q.data_handle() + h * static_cast<size_t>(head_size);
-        float* att_pointer = att.data_handle() + h * static_cast<size_t>(max_seq_len);
+        const float *q_pointer = q.data_handle() + h * static_cast<size_t>(head_size);
+        float *att_pointer = att.data_handle() + h * static_cast<size_t>(max_seq_len);
 
         size_t t = 0;
         const size_t kv_h = (h / kv_mul) * head_size;
 
-        for (; t + 1 <= pos; t += 2) { // the optimize step. memory ec. maybe i scale it (???) idk.
+        for (; t + 1 <= pos; t += 2) {
+            // the optimize step. memory ec. maybe i scale it (???) idk.
             // GQA
-            const float* key_cache_pointer_1 = key_cache.data_handle() + t * kv_dim + kv_h;
-            const float* key_cache_pointer_2 = key_cache.data_handle() + (t + 1) * kv_dim + kv_h;
+            const float *key_cache_pointer_1 = key_cache.data_handle() + t * kv_dim + kv_h;
+            const float *key_cache_pointer_2 = key_cache.data_handle() + (t + 1) * kv_dim + kv_h;
 
             simd_exp::native_simd<float> score_acc_1(0.0f);
             simd_exp::native_simd<float> score_acc_2(0.0f);
@@ -307,7 +313,7 @@ void multi_head_attention(matrix_view att, matrix_view key_cache, matrix_view va
 
         // last t
         if (t <= pos) {
-            const float* key_cache_pointer = key_cache.data_handle() + t * kv_dim + kv_h;
+            const float *key_cache_pointer = key_cache.data_handle() + t * kv_dim + kv_h;
 
             simd_exp::native_simd<float> score_acc(0.0f);
 
@@ -334,10 +340,69 @@ void multi_head_attention(matrix_view att, matrix_view key_cache, matrix_view va
         }
 
         safe_softmax(std::submdspan(att, h, std::full_extent), pos + 1);
+
+        float *xb_pointer = xb.data_handle() + h * static_cast<size_t>(head_size);
+        memset(xb_pointer, 0, static_cast<size_t>(head_size) * sizeof(float));
+
+        for (t = 0; t + 1 <= pos; t += 2) {
+            const float *value_cache_pointer_1 = value_cache.data_handle() + t * kv_dim + kv_h;
+            const float *value_cache_pointer_2 = value_cache.data_handle() + (t + 1) * kv_dim + kv_h;
+
+            simd_exp::native_simd<float> a_1(att_pointer[t]);
+            simd_exp::native_simd<float> a_2(att_pointer[t + 1]);
+
+            size_t j = 0;
+            for (; j + simd_size <= head_size; j += simd_size) {
+                simd_exp::native_simd<float> xb_vec;
+
+                simd_exp::native_simd<float> value_vec_1;
+                simd_exp::native_simd<float> value_vec_2;
+
+                xb_vec.copy_from(xb_pointer + j, simd_exp::element_aligned);
+
+                value_vec_1.copy_from(value_cache_pointer_1 + j, simd_exp::element_aligned);
+                value_vec_2.copy_from(value_cache_pointer_2 + j, simd_exp::element_aligned);
+
+                xb_vec += a_1 * value_vec_1;
+                xb_vec += a_2 * value_vec_2;
+
+                xb_vec.copy_to(xb_pointer + j, simd_exp::element_aligned);
+            }
+
+            for (; j < head_size; ++j) {
+                xb_pointer[j] += att_pointer[t] * value_cache_pointer_1[j];
+                xb_pointer[j] += att_pointer[t + 1] * value_cache_pointer_2[j];
+            }
+        }
+
+        if (t <= pos) {
+            const float *value_cache_pointer = value_cache.data_handle() + t * kv_dim + kv_h;
+
+            simd_exp::native_simd<float> a(att_pointer[t]);
+
+            size_t j = 0;
+            for (; j + simd_size <= head_size; j += simd_size) {
+                simd_exp::native_simd<float> xb_vec;
+
+                simd_exp::native_simd<float> value_vec;
+
+                xb_vec.copy_from(xb_pointer + j, simd_exp::element_aligned);
+
+                value_vec.copy_from(value_cache_pointer + j, simd_exp::element_aligned);
+
+                xb_vec += a * value_vec;
+
+                xb_vec.copy_to(xb_pointer + j, simd_exp::element_aligned);
+            }
+
+            for (; j < head_size; ++j) {
+                xb_pointer[j] += att_pointer[t] * value_cache_pointer[j];
+            }
+        }
     }
 }
 
-void forward(Config *p, MatrixTransformerWeights *w, RunState *s, int token, int pos) {
+void forward(const Config *p, const MatrixTransformerWeights *w, RunState *s, const int token, const int pos) {
     const int kv_dim = (p->dim * p->n_kv_heads) / p->n_heads;
     const int kv_mul = p->n_heads / p->n_kv_heads;
     const int head_size = p->dim / p->n_heads;
@@ -359,6 +424,8 @@ void forward(Config *p, MatrixTransformerWeights *w, RunState *s, int token, int
         rope(s->q, s->k, std::submdspan(s->fcr, pos, std::full_extent), std::submdspan(s->fci, pos, std::full_extent),
              head_size, p->n_heads, p->n_kv_heads);
 
-        multi_head_attention(s->att, std::submdspan(s->key_cache, l, std::full_extent, std::full_extent), std::submdspan(s->value_cache, l, std::full_extent, std::full_extent), s->q, s->k, head_size, p->n_heads, kv_dim, kv_mul, p->seq_len, pos);
+        multi_head_attention(s->att, std::submdspan(s->key_cache, l, std::full_extent, std::full_extent),
+                             std::submdspan(s->value_cache, l, std::full_extent, std::full_extent), s->q, s->xb,
+                             head_size, p->n_heads, kv_dim, kv_mul, p->seq_len, pos);
     }
 }
