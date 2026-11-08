@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 4.3)
 project(Sinference)
 
-add_compile_options(-fopenmp -march=native)
+add_compile_options(-fopenmp -march=native -O3)
 
 add_link_options(-fopenmp)
 
