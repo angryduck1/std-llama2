@@ -6,6 +6,7 @@
 #define SINFERENCE_MODEL_TOKENIZER_HPP
 
 #include "model-config.hpp"
+#include <iostream>
 
 using vector_string_view = std::span<const std::string_view>;
 

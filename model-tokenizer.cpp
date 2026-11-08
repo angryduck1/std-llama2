@@ -48,6 +48,7 @@ void build_tokenizer(Tokenizer* t, const char* tokenizer_path, const int vocab_s
 
         if (fread(t->byte_pool_buffer_.data() + offset, len, 1, file) != 1) {
             std::cerr << "Failed read in vocab_buffer" << std::endl;
+            exit(EXIT_FAILURE);
         }
 
         t->byte_pool_buffer_[offset + len] = '\0';
