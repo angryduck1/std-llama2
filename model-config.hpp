@@ -5,8 +5,6 @@
 #ifndef SINFERENCE_MODEL_CONFIG_H
 #define SINFERENCE_MODEL_CONFIG_H
 
-#include <string>
-#include <iostream>
 #include <ostream>
 #include <fcntl.h>
 #include <unistd.h>
@@ -14,6 +12,7 @@
 #include <vector>
 #include <mdspan>
 #include <cstring>
+#include <iostream>
 
 using vector_view = std::mdspan<float, std::dextents<size_t, 1>>;
 using matrix_view = std::mdspan<float, std::dextents<size_t, 2>>;
@@ -79,8 +78,8 @@ struct RunState {
     matrix_view fci; // (seq_len, dim) sin y
 };
 
-void read_config(const char* binary_filename, Config* config, int* fd, ssize_t* file_size, char** data, MatrixTransformerWeights *weights); // v1 only
-void memory_map_weights(MatrixTransformerWeights *w, Config* p, float* ptr, int shared_weights);
+void read_config(const char* binary_filename, Config* config, int* fd, int* version, ssize_t* file_size, char** data, MatrixTransformerWeights *weights); // v0 and v1 only
+void memory_map_weights(MatrixTransformerWeights *w, Config* p, int* version, float* ptr, int shared_weights);
 void mun_map_weights(char *data, const ssize_t *file_size, const int* fd);
 void fill_run_state(RunState* s, Config* p);
 
