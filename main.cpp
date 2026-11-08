@@ -1,31 +1,89 @@
 #include "model-config.hpp"
 #include "model-tokenizer.hpp"
 #include "model-engine.hpp"
+#include <random>
+#include <print>
+#include <memory>
+
+static std::random_device rd;
+static std::mt19937 gen(rd());
 
 int main (int argc, char *argv[]) {
-    auto* binary_filename = "stories15M.bin";
-    auto* config = new Config;
-    auto* weights = new MatrixTransformerWeights;
-    auto* fd = new int;
-    auto* file_size = new ssize_t;
+    if (argc < 4) {
+        std::cerr << "Argc < 3" << std::endl;
+        exit(EXIT_FAILURE);
+    }
+
+    auto config = std::make_unique<Config>();
+    auto weights = std::make_unique<MatrixTransformerWeights>();
+    auto run_state = std::make_unique<RunState>();
+    auto tokenizer_config = std::make_unique<Tokenizer>();
+
+    int fd = -1;
+    int version = 0;
+    ssize_t file_size = 0;
     char* data = nullptr;
 
-    auto* run_state = new RunState;
+    const auto* binary_filename = argv[argc - 3];
+    const auto* tokenizer_filename = argv[argc - 2];
 
-    auto* tokenizer_filename = "tokenizer.bin";
-    auto* tokenizer_config = new Tokenizer;
+    read_config(binary_filename, config.get(), &fd, &version, &file_size, &data, weights.get());
+    fill_run_state(run_state.get(), config.get());
+    build_tokenizer(tokenizer_config.get(), tokenizer_filename, config->vocab_size);
 
-    read_config(binary_filename, config, fd, file_size, &data, weights);
-    fill_run_state(run_state, config);
-    build_tokenizer(tokenizer_config, tokenizer_filename, config->vocab_size);
+    const int head_size = config->dim / config->n_heads;
 
-    forward(config, weights, run_state, 1, 0);
-    mun_map_weights(data, file_size, fd);
+    const int kv_dim = (config->dim * config->n_kv_heads) / config->n_heads;
+    const int kv_mul = config->n_heads / config->n_kv_heads;
 
-    delete config;
-    delete run_state;
-    delete tokenizer_config;
-    delete weights;
-    delete fd;
-    delete file_size;
+    int pos = 0;
+    int token = 1;
+
+    float temperature = std::stof(argv[argc - 1]);
+
+    if (temperature == 0) {
+        temperature = 1.0f;
+    }
+
+    const float inv_temperature = 1.0f / temperature;
+
+    const simd_exp::native_simd<float> inv_temperature_vec(inv_temperature);
+
+    float* run_state_pointer = run_state->logits.data_handle();
+
+    eval_init(&run_state->eval_buffer_, run_state->fcr, run_state->fci, head_size, config->dim, config->seq_len);
+
+    while (pos < config->seq_len) {
+        forward(config.get(), weights.get(), run_state.get(), head_size, kv_dim, kv_mul, token, pos);
+
+        size_t j = 0;
+        for (; j + simd_size <= config->vocab_size; j += simd_size) {
+            simd_exp::native_simd<float> run_state_vec;
+
+            run_state_vec.copy_from(run_state_pointer + j, simd_exp::element_aligned);
+
+            run_state_vec *= inv_temperature_vec;
+
+            run_state_vec.copy_to(run_state_pointer + j, simd_exp::element_aligned);
+        }
+
+        for (; j < config->vocab_size; ++j) {
+            run_state_pointer[j] *= inv_temperature;
+        }
+
+        safe_softmax(run_state->logits, config->vocab_size);
+
+        const auto begin = run_state->logits.data_handle();
+        std::discrete_distribution<int> dist(begin, begin + config->vocab_size);
+
+        token = dist(gen);
+        const std::string_view token_str = tokenizer_config->vocab[token];
+
+        std::printf("%.*s", static_cast<int>(token_str.size()), token_str.data());
+        std::fflush(stdout);
+
+        ++pos;
+    }
+
+    mun_map_weights(data, &file_size, &fd);
 }
