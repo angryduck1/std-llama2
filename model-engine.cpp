@@ -454,13 +454,7 @@ static void swi_glu(const vector_view hb, const vector_view hb2, const int d) {
     }
 }
 
-void forward(const Config *p, const MatrixTransformerWeights *w, RunState *s, const int token, const int pos) {
-    const int kv_dim = (p->dim * p->n_kv_heads) / p->n_heads;
-    const int kv_mul = p->n_heads / p->n_kv_heads;
-    const int head_size = p->dim / p->n_heads;
-
-    eval_init(&s->eval_buffer_, s->fcr, s->fci, head_size, p->dim, p->seq_len);
-
+void forward(const Config *p, const MatrixTransformerWeights *w, RunState *s, const int head_size, const int kv_dim, const int kv_mul, const int token, const int pos) {
     const auto x_embedding = std::submdspan(w->token_embedding_table, token, std::full_extent);
 
     std::memcpy(s->x.data_handle(), x_embedding.data_handle(),
