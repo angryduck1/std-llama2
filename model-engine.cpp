@@ -102,7 +102,7 @@ static void matmul(const vector_view xout, const vector_view x, const matrix_vie
     const float *x_pointer = x.data_handle();
     const float *weight_base_pointer = weight.data_handle();
 
-#pragma omp parallel for
+#pragma omp for
     for (size_t i = 0; i < d; i++) {
         simd_exp::native_simd<float> val_acc(0.0f);
 
@@ -156,7 +156,7 @@ void eval_init(std::vector<float> *eval_buffer_, matrix_view &fcr, matrix_view &
         freq_buffer[i / 2] = std::exp(-(static_cast<float>(i) / static_cast<float>(head_size)) * base_log);
     }
 
-#pragma omp parallel for
+#pragma omp for
     for (size_t i = 0; i < max_seq_len; i++) {
         float *fcr_row_ptr = fcr_ptr_base + (i * half_head);
         float *fci_row_ptr = fci_ptr_base + (i * half_head);
@@ -206,7 +206,7 @@ void rope(const vector_view q, const vector_view k, const vector_view fcr, const
     // total sum of every existed heads
     const int total_heads = n_heads + n_kv_heads;
 
-#pragma omp parallel for
+#pragma omp for
     for (size_t h = 0; h < total_heads; ++h) {
         // as example 0-5 (q_pointer), 6-11 (k_pointer).
         // n_heads for q, n_kv_heads for k.
@@ -263,7 +263,7 @@ void multi_head_attention(matrix_view att, matrix_view key_cache, matrix_view va
                           int pos) {
     const float sqr_head_size = 1.0f / std::sqrtf(static_cast<float>(head_size));
 
-#pragma omp parallel for
+#pragma omp for
     for (size_t h = 0; h < n_heads; ++h) {
         const float *q_pointer = q.data_handle() + h * static_cast<size_t>(head_size);
         float *att_pointer = att.data_handle() + h * static_cast<size_t>(max_seq_len);
@@ -457,14 +457,18 @@ static void swi_glu(const vector_view hb, const vector_view hb2, const int d) {
 void forward(const Config *p, const MatrixTransformerWeights *w, RunState *s, const int head_size, const int kv_dim, const int kv_mul, const int token, const int pos) {
     const auto x_embedding = std::submdspan(w->token_embedding_table, token, std::full_extent);
 
+    #pragma omp single
     std::memcpy(s->x.data_handle(), x_embedding.data_handle(),
                 static_cast<size_t>(p->dim) * sizeof(float));
 
     for (unsigned long long l = 0; l < p->n_layers; l++) {
-        rms_norm(s->xb, s->x, std::submdspan(w->rms_att_weight, l, std::full_extent), static_cast<float>(p->dim));
+         #pragma omp single
+         {
+            rms_norm(s->xb, s->x, std::submdspan(w->rms_att_weight, l, std::full_extent), static_cast<float>(p->dim));
 
-        s->k = std::submdspan(s->key_cache, l, pos, std::full_extent);
-        s->v = std::submdspan(s->value_cache, l, pos, std::full_extent);
+            s->k = std::submdspan(s->key_cache, l, pos, std::full_extent);
+            s->v = std::submdspan(s->value_cache, l, pos, std::full_extent);
+        }
 
         matmul(s->q, s->xb, std::submdspan(w->wq, l, std::full_extent, std::full_extent), p->dim, p->dim);
         matmul(s->k, s->xb, std::submdspan(w->wk, l, std::full_extent, std::full_extent), p->dim, kv_dim);
@@ -480,8 +484,10 @@ void forward(const Config *p, const MatrixTransformerWeights *w, RunState *s, co
         // final matmul to get the output of the attention
         matmul(s->xb2, s->xb, std::submdspan(w->wo, l, std::full_extent, std::full_extent), p->dim, p->dim);
 
+        #pragma omp single
         residual_connection(s->x, s->xb2, p->dim);
 
+        #pragma omp single
         // final (in this layer) rms norm for x
         rms_norm(s->xb, s->x, std::submdspan(w->rms_ffn_weight, l, std::full_extent), static_cast<float>(p->dim));
 
@@ -489,14 +495,17 @@ void forward(const Config *p, const MatrixTransformerWeights *w, RunState *s, co
         matmul(s->hb, s->xb, std::submdspan(w->w1, l, std::full_extent, std::full_extent), p->dim, p->hidden_dim);
         matmul(s->hb2, s->xb, std::submdspan(w->w3, l, std::full_extent, std::full_extent), p->dim, p->hidden_dim);
 
+        #pragma omp single
         swi_glu(s->hb, s->hb2, p->hidden_dim);
 
         // final matmul w2 (down) to get the output of the ffn
         matmul(s->xb, s->hb, std::submdspan(w->w2, l, std::full_extent, std::full_extent), p->hidden_dim, p->dim);
 
+        #pragma omp single
         residual_connection(s->x, s->xb, p->dim);
     }
 
+    #pragma omp single
     // final rms norm
     rms_norm(s->x, s->x, w->rms_final_weight, p->dim);
 

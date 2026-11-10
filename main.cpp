@@ -8,7 +8,7 @@
 static std::random_device rd;
 static std::mt19937 gen(rd());
 
-int main (int argc, char *argv[]) {
+int main(int argc, char *argv[]) {
     if (argc < 4) {
         std::cerr << "Argc < 3" << std::endl;
         exit(EXIT_FAILURE);
@@ -22,10 +22,10 @@ int main (int argc, char *argv[]) {
     int fd = -1;
     int version = 0;
     ssize_t file_size = 0;
-    char* data = nullptr;
+    char *data = nullptr;
 
-    const auto* binary_filename = argv[argc - 3];
-    const auto* tokenizer_filename = argv[argc - 2];
+    const auto *binary_filename = argv[argc - 3];
+    const auto *tokenizer_filename = argv[argc - 2];
 
     read_config(binary_filename, config.get(), &fd, &version, &file_size, &data, weights.get());
     fill_run_state(run_state.get(), config.get());
@@ -49,41 +49,46 @@ int main (int argc, char *argv[]) {
 
     const simd_exp::native_simd<float> inv_temperature_vec(inv_temperature);
 
-    float* run_state_pointer = run_state->logits.data_handle();
+    float *run_state_pointer = run_state->logits.data_handle();
 
     eval_init(&run_state->eval_buffer_, run_state->fcr, run_state->fci, head_size, config->dim, config->seq_len);
 
-    while (pos < config->seq_len) {
+#pragma omp parallel
+    while (pos < 255) {
         forward(config.get(), weights.get(), run_state.get(), head_size, kv_dim, kv_mul, token, pos);
 
-        size_t j = 0;
-        for (; j + simd_size <= config->vocab_size; j += simd_size) {
-            simd_exp::native_simd<float> run_state_vec;
+#pragma omp single
+        {
+            size_t j = 0;
+            for (; j + simd_size <= config->vocab_size; j += simd_size) {
+                simd_exp::native_simd<float> run_state_vec;
 
-            run_state_vec.copy_from(run_state_pointer + j, simd_exp::element_aligned);
+                run_state_vec.copy_from(run_state_pointer + j, simd_exp::element_aligned);
 
-            run_state_vec *= inv_temperature_vec;
+                run_state_vec *= inv_temperature_vec;
 
-            run_state_vec.copy_to(run_state_pointer + j, simd_exp::element_aligned);
+                run_state_vec.copy_to(run_state_pointer + j, simd_exp::element_aligned);
+            }
+
+            for (; j < config->vocab_size; ++j) {
+                run_state_pointer[j] *= inv_temperature;
+            }
+
+            safe_softmax(run_state->logits, config->vocab_size);
+
+            const auto begin = run_state->logits.data_handle();
+            std::discrete_distribution<int> dist(begin, begin + config->vocab_size);
+
+            token = dist(gen);
+            const std::string_view token_str = tokenizer_config->vocab[token];
+
+            std::printf("%.*s", static_cast<int>(token_str.size()), token_str.data());
+            std::fflush(stdout);
+
+            ++pos;
         }
-
-        for (; j < config->vocab_size; ++j) {
-            run_state_pointer[j] *= inv_temperature;
-        }
-
-        safe_softmax(run_state->logits, config->vocab_size);
-
-        const auto begin = run_state->logits.data_handle();
-        std::discrete_distribution<int> dist(begin, begin + config->vocab_size);
-
-        token = dist(gen);
-        const std::string_view token_str = tokenizer_config->vocab[token];
-
-        std::printf("%.*s", static_cast<int>(token_str.size()), token_str.data());
-        std::fflush(stdout);
-
-        ++pos;
     }
+
 
     mun_map_weights(data, &file_size, &fd);
 }
