@@ -23,6 +23,7 @@ int main(int argc, char *argv[]) {
     int version = 0;
     ssize_t file_size = 0;
     char *data = nullptr;
+    int GS = 0;
 
     const auto *binary_filename = argv[argc - 3];
     const auto *tokenizer_filename = argv[argc - 2];

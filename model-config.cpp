@@ -6,7 +6,64 @@
 
 #include <cmath>
 
-void memory_map_weights(MatrixTransformerWeights *w, Config *p, int *version, float *ptr, int shared_weights) {
+template <typename T>
+QuantizedTensor3D<T> init_quantized_tensors(T **ptr, const int* GS, const int n, const int rows, const int cols) {
+    QuantizedTensor3D<T> quantized_tensors;
+    const size_t size_each = rows * cols;
+    const size_t gs_step = size_each / *GS;
+
+    quantized_tensors.q_buffer.resize(n * size_each);
+    quantized_tensors.s_buffer.resize(n * gs_step);
+
+    auto t_ptr = reinterpret_cast<char*>(*ptr);
+
+    for (size_t j = 0; j < n; ++j) {
+        const size_t q_size = size_each * sizeof(T);
+        memcpy(quantized_tensors.q_buffer.data() + (j * size_each), t_ptr, q_size);
+        t_ptr += q_size;
+
+        const size_t s_size = gs_step * sizeof(float);
+        memcpy(quantized_tensors.s_buffer.data() + (j * gs_step), t_ptr, s_size);
+        t_ptr += s_size;
+    }
+
+    *ptr = reinterpret_cast<T*>(t_ptr);
+
+    quantized_tensors.q = tensor3d_view(quantized_tensors.q_buffer.data(), n, rows, cols);
+    quantized_tensors.s = QuantizedTensor3D<T>::scale_tensor3d_view_t(quantized_tensors.s_buffer.data(), n, size_each / *GS);
+
+    return quantized_tensors;
+}
+
+template <typename T>
+QuantizedMatrix<T> init_quantized_matrix(T **ptr, const int* GS, const int rows, const int cols) {
+    QuantizedMatrix<T> quantized_tensors;
+    const size_t size_each = rows * cols;
+    const size_t gs_step = size_each / *GS;
+
+    quantized_tensors.q_buffer.resize(size_each);
+    quantized_tensors.s_buffer.resize(gs_step);
+
+    auto t_ptr = reinterpret_cast<char*>(*ptr);
+
+    const size_t q_size = size_each * sizeof(T);
+    memcpy(quantized_tensors.q_buffer.data(), t_ptr, q_size);
+    t_ptr += q_size;
+
+    const size_t s_size = gs_step * sizeof(float);
+    memcpy(quantized_tensors.s_buffer.data(), t_ptr, s_size);
+    t_ptr += s_size;
+
+    *ptr = reinterpret_cast<T*>(t_ptr);
+
+    quantized_tensors.q = matrix_view(quantized_tensors.q_buffer.data(), rows, cols);
+    quantized_tensors.s = QuantizedMatrix<T>::scale_matrix_view_t(quantized_tensors.s_buffer.data(), gs_step);
+
+    return quantized_tensors;
+}
+
+template <typename T>
+static void memory_map_weights(MatrixTransformerWeights<T> *w, Config *p, const int *version, float *ptr, const int shared_weights) {
     const int head_size = p->dim / p->n_heads;
 
     const unsigned long long n_layers = p->n_layers;
@@ -55,7 +112,7 @@ void memory_map_weights(MatrixTransformerWeights *w, Config *p, int *version, fl
             w->wcls = matrix_view(ptr, p->vocab_size, p->dim);
             ptr += w->wcls.size();
         }
-    } else {
+    } else if (*version == 1) {
         // v1
         w->rms_att_weight = matrix_view(ptr, n_layers, p->dim);
         ptr += w->rms_att_weight.size();
@@ -98,11 +155,14 @@ void memory_map_weights(MatrixTransformerWeights *w, Config *p, int *version, fl
             w->wcls = matrix_view(ptr, p->vocab_size, p->dim);
             ptr += w->wcls.size();
         }
+    } else {
+
     }
 }
 
-void read_config(const char *binary_filename, Config *config, int *fd, int *version, ssize_t *file_size, char **data,
-                 MatrixTransformerWeights *weights) {
+template <typename T>
+static void read_config(const char *binary_filename, Config *config, int *fd, int *version, ssize_t *file_size, int* GS, char **data,
+                        MatrixTransformerWeights<T> *weights) {
     FILE *file = fopen(binary_filename, "rb");
 
     if (!file) {
@@ -138,6 +198,11 @@ void read_config(const char *binary_filename, Config *config, int *fd, int *vers
         shared = 0;
         if (fread(&shared, sizeof(shared), 1, file) != 1) {
             std::cerr << "Error reading shared_classifier " << binary_filename << std::endl;
+            exit(EXIT_FAILURE);
+        }
+
+        if (fread(GS, sizeof(int), 1, file) != 1) {
+            std::cerr << "Error reading group size " << binary_filename << std::endl;
             exit(EXIT_FAILURE);
         }
     } else {
@@ -177,7 +242,6 @@ void read_config(const char *binary_filename, Config *config, int *fd, int *vers
     auto *weights_ptr = reinterpret_cast<float *>(*data + weights_offset);
     memory_map_weights(weights, config, version, weights_ptr, shared);
 }
-
 
 void fill_run_state(RunState *s, Config *p) {
     const int kv_dim = (p->dim * p->n_kv_heads) / p->n_heads;

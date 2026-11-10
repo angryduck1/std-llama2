@@ -13,6 +13,7 @@
 #include <mdspan>
 #include <cstring>
 #include <iostream>
+#include <vector>
 
 using vector_view = std::mdspan<float, std::dextents<size_t, 1>>;
 using matrix_view = std::mdspan<float, std::dextents<size_t, 2>>;
@@ -28,25 +29,67 @@ struct Config {
     int seq_len; // max sequence length
 };
 
+// btw, yes, i don't like templates, but need use them... to understand this, read code below carefully.
+template <typename T>
+struct QuantizedMatrix {
+    using scale_matrix_view_t = std::mdspan<float, std::dextents<size_t, 1>>;
+
+    std::vector<T> q_buffer; // quantized weights vector buffer
+    std::vector<scale_matrix_view_t> s_buffer; // buffer weights vector buffer
+
+    matrix_view q; // quantized weights
+    scale_matrix_view_t s; // scaling factors
+};
+
+template <typename T>
+struct QuantizedTensor3D {
+    using scale_tensor3d_view_t = std::mdspan<float, std::dextents<size_t, 2>>;
+
+    std::vector<T> q_buffer; // quantized weights vector buffer
+    std::vector<scale_tensor3d_view_t> s_buffer; // buffer weights vector buffer
+
+    tensor3d_view q; // quantized weights
+    scale_tensor3d_view_t s; // scaling factors
+};
+
+template <typename T>
+struct TensorTrait;
+
+template <>
+struct TensorTrait<float> {
+    using matrix_view_t = ::matrix_view;
+    using tensor3d_view_t = ::tensor3d_view;
+};
+
+template <>
+struct TensorTrait<int8_t> {
+    using matrix_view_t = QuantizedMatrix<uint8_t>;
+    using tensor3d_view_t = QuantizedTensor3D<uint8_t>;
+};
+
+template <typename T = float>
 struct MatrixTransformerWeights {
+    using matrix_view_t = typename TensorTrait<T>::matrix_view_t; // QuantizedMatrix or matrix_view
+    using tensor3d_view_t = typename TensorTrait<T>::tensor3d_view_t; // QuantizedTensor3D or tensor3d_view
+
     // token embedding table
-    matrix_view token_embedding_table; // (vocab_size, dim)
+    matrix_view_t token_embedding_table; // (vocab_size, dim)
     // weights for rmsnorms
     matrix_view rms_att_weight; // (layer, dim) rmsnorm weights
     matrix_view rms_ffn_weight; // (layer, dim)
     // weights for matmuls. note dim == n_heads * head_size
-    tensor3d_view wq; // (layer, dim, n_heads * head_size)
-    tensor3d_view wk; // (layer, dim, n_kv_heads * head_size)
-    tensor3d_view wv; // (layer, dim, n_kv_heads * head_size)
-    tensor3d_view wo; // (layer, n_heads * head_size, dim)
+    tensor3d_view_t wq; // (layer, dim, n_heads * head_size)
+    tensor3d_view_t wk; // (layer, dim, n_kv_heads * head_size)
+    tensor3d_view_t wv; // (layer, dim, n_kv_heads * head_size)
+    tensor3d_view_t wo; // (layer, n_heads * head_size, dim)
     // weights for ffn
-    tensor3d_view w1; // (layer, hidden_dim, dim) gate
-    tensor3d_view w2; // (layer, dim, hidden_dim) down
-    tensor3d_view w3; // (layer, hidden_dim, dim) up
+    tensor3d_view_t w1; // (layer, hidden_dim, dim) gate
+    tensor3d_view_t w2; // (layer, dim, hidden_dim) down
+    tensor3d_view_t w3; // (layer, hidden_dim, dim) up
     // final rmsnorm
     vector_view rms_final_weight; // (dim,)
     // (optional) classifier weights for the logits, on the last layer
-    matrix_view wcls; // (vocab_size, dim)
+    matrix_view_t wcls; // (vocab_size, dim)
 };
 
 
@@ -78,9 +121,15 @@ struct RunState {
     matrix_view fci; // (seq_len, dim) sin y
 };
 
-void read_config(const char* binary_filename, Config* config, int* fd, int* version, ssize_t* file_size, char** data, MatrixTransformerWeights *weights); // v0 and v1 only
-void memory_map_weights(MatrixTransformerWeights *w, Config* p, int* version, float* ptr, int shared_weights);
+static void read_config(const char* binary_filename, Config* config, int* fd, int* version, ssize_t* file_size, int* GS, char** data, MatrixTransformerWeights<> *weights); // v0 and v1 only
+static void memory_map_weights(MatrixTransformerWeights<> *w, Config* p, int* version, float* ptr, int shared_weights);
 void mun_map_weights(char *data, const ssize_t *file_size, const int* fd);
 void fill_run_state(RunState* s, Config* p);
+
+template <typename T>
+QuantizedTensor3D<T> init_quantized_tensors(T *ptr, int n, int rows, int cols);
+
+template <typename T>
+QuantizedMatrix<T> init_quantized_matrix(T **ptr, const int* GS, int rows, int cols);
 
 #endif //SINFERENCE_MODEL_CONFIG_H
