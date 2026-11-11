@@ -11,6 +11,10 @@
 #include <ranges>
 #include <algorithm>
 
+using vector_view = std::mdspan<float, std::dextents<size_t, 1>>;
+using matrix_view = std::mdspan<float, std::dextents<size_t, 2>>;
+using tensor3d_view = std::mdspan<float, std::dextents<size_t, 3>>;
+
 namespace simd_exp = std::experimental;
 constexpr size_t simd_size = simd_exp::native_simd<float>::size();
 
