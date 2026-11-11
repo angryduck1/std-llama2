@@ -15,9 +15,7 @@
 #include <iostream>
 #include <vector>
 
-using vector_view = std::mdspan<float, std::dextents<size_t, 1>>;
-using matrix_view = std::mdspan<float, std::dextents<size_t, 2>>;
-using tensor3d_view = std::mdspan<float, std::dextents<size_t, 3>>;
+#include "model-quantization.hpp"
 
 struct Config {
     int dim; // transformer dimension
@@ -27,44 +25,6 @@ struct Config {
     int n_kv_heads; // number of key/value heads (can be < query heads because of multiquery)
     int vocab_size; // vocabulary size, usually 256 (byte-level)
     int seq_len; // max sequence length
-};
-
-// btw, yes, i don't like templates, but need use them... to understand this, read code below carefully.
-template <typename T>
-struct QuantizedMatrix {
-    using scale_matrix_view_t = std::mdspan<float, std::dextents<size_t, 1>>;
-
-    std::vector<T> q_buffer; // quantized weights vector buffer
-    std::vector<scale_matrix_view_t> s_buffer; // buffer weights vector buffer
-
-    matrix_view q; // quantized weights
-    scale_matrix_view_t s; // scaling factors
-};
-
-template <typename T>
-struct QuantizedTensor3D {
-    using scale_tensor3d_view_t = std::mdspan<float, std::dextents<size_t, 2>>;
-
-    std::vector<T> q_buffer; // quantized weights vector buffer
-    std::vector<scale_tensor3d_view_t> s_buffer; // buffer weights vector buffer
-
-    tensor3d_view q; // quantized weights
-    scale_tensor3d_view_t s; // scaling factors
-};
-
-template <typename T>
-struct TensorTrait;
-
-template <>
-struct TensorTrait<float> {
-    using matrix_view_t = ::matrix_view;
-    using tensor3d_view_t = ::tensor3d_view;
-};
-
-template <>
-struct TensorTrait<int8_t> {
-    using matrix_view_t = QuantizedMatrix<uint8_t>;
-    using tensor3d_view_t = QuantizedTensor3D<uint8_t>;
 };
 
 template <typename T = float>
@@ -122,14 +82,8 @@ struct RunState {
 };
 
 static void read_config(const char* binary_filename, Config* config, int* fd, int* version, ssize_t* file_size, int* GS, char** data, MatrixTransformerWeights<> *weights); // v0 and v1 only
-static void memory_map_weights(MatrixTransformerWeights<> *w, Config* p, int* version, float* ptr, int shared_weights);
+static void memory_map_weights(MatrixTransformerWeights<> *w, Config* p, int* version, const int* GS, float* ptr, int shared_weights);
 void mun_map_weights(char *data, const ssize_t *file_size, const int* fd);
 void fill_run_state(RunState* s, Config* p);
-
-template <typename T>
-QuantizedTensor3D<T> init_quantized_tensors(T *ptr, int n, int rows, int cols);
-
-template <typename T>
-QuantizedMatrix<T> init_quantized_matrix(T **ptr, const int* GS, int rows, int cols);
 
 #endif //SINFERENCE_MODEL_CONFIG_H
