@@ -15,4 +15,5 @@ add_executable(Sinference main.cpp
         model-tokenizer.hpp
         model-tokenizer.cpp
         model-quantization.hpp
-        model-quantization.cpp)
+        model-quantization.cpp
+        model-simd.hpp)
