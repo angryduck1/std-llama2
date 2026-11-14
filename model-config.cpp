@@ -3,45 +3,42 @@
 //
 
 #include "model-config.hpp"
-
 #include <cmath>
 
 template <typename T>
-static void memory_map_weights(MatrixTransformerWeights<T> *w, Config *p, const int *version, float *ptr, const int shared_weights) {
+static void memory_map_weights(MatrixTransformerWeights<T> *w, Config *p, const int *version, const int GS, float *ptr, const int shared_weights) {
     const int head_size = p->dim / p->n_heads;
-
-    const unsigned long long n_layers = p->n_layers;
 
     if (*version == 0) {
         // v0
         w->token_embedding_table = matrix_view(ptr, p->vocab_size, p->dim);
         ptr += w->token_embedding_table.size();
 
-        w->rms_att_weight = matrix_view(ptr, n_layers, p->dim);
+        w->rms_att_weight = matrix_view(ptr, p->n_layers, p->dim);
         ptr += w->rms_att_weight.size();
 
-        w->wq = tensor3d_view(ptr, n_layers, p->n_heads * head_size, p->dim);
+        w->wq = tensor3d_view(ptr, p->n_layers, p->n_heads * head_size, p->dim);
         ptr += w->wq.size();
 
-        w->wk = tensor3d_view(ptr, n_layers, p->n_kv_heads * head_size, p->dim);
+        w->wk = tensor3d_view(ptr, p->n_layers, p->n_kv_heads * head_size, p->dim);
         ptr += w->wk.size();
 
-        w->wv = tensor3d_view(ptr, n_layers, p->n_kv_heads * head_size, p->dim);
+        w->wv = tensor3d_view(ptr, p->n_layers, p->n_kv_heads * head_size, p->dim);
         ptr += w->wv.size();
 
-        w->wo = tensor3d_view(ptr, n_layers, p->n_heads * head_size, p->dim);
+        w->wo = tensor3d_view(ptr, p->n_layers, p->n_heads * head_size, p->dim);
         ptr += w->wo.size();
 
-        w->rms_ffn_weight = matrix_view(ptr, n_layers, p->dim);
+        w->rms_ffn_weight = matrix_view(ptr, p->n_layers, p->dim);
         ptr += w->rms_ffn_weight.size();
 
-        w->w1 = tensor3d_view(ptr, n_layers, p->hidden_dim, p->dim);
+        w->w1 = tensor3d_view(ptr, p->n_layers, p->hidden_dim, p->dim);
         ptr += w->w1.size();
 
-        w->w2 = tensor3d_view(ptr, n_layers, p->dim, p->hidden_dim);
+        w->w2 = tensor3d_view(ptr, p->n_layers, p->dim, p->hidden_dim);
         ptr += w->w2.size();
 
-        w->w3 = tensor3d_view(ptr, n_layers, p->hidden_dim, p->dim);
+        w->w3 = tensor3d_view(ptr, p->n_layers, p->hidden_dim, p->dim);
         ptr += w->w3.size();
 
         w->rms_final_weight = vector_view(ptr, p->dim);
@@ -58,10 +55,10 @@ static void memory_map_weights(MatrixTransformerWeights<T> *w, Config *p, const 
         }
     } else if (*version == 1) {
         // v1
-        w->rms_att_weight = matrix_view(ptr, n_layers, p->dim);
+        w->rms_att_weight = matrix_view(ptr, p->n_layers, p->dim);
         ptr += w->rms_att_weight.size();
 
-        w->rms_ffn_weight = matrix_view(ptr, n_layers, p->dim);
+        w->rms_ffn_weight = matrix_view(ptr, p->n_layers, p->dim);
         ptr += w->rms_ffn_weight.size();
 
         w->rms_final_weight = vector_view(ptr, p->dim);
@@ -70,25 +67,25 @@ static void memory_map_weights(MatrixTransformerWeights<T> *w, Config *p, const 
         w->token_embedding_table = matrix_view(ptr, p->vocab_size, p->dim);
         ptr += w->token_embedding_table.size();
 
-        w->wq = tensor3d_view(ptr, n_layers, p->n_heads * head_size, p->dim);
+        w->wq = tensor3d_view(ptr, p->n_layers, p->n_heads * head_size, p->dim);
         ptr += w->wq.size();
 
-        w->wk = tensor3d_view(ptr, n_layers, p->n_kv_heads * head_size, p->dim);
+        w->wk = tensor3d_view(ptr, p->n_layers, p->n_kv_heads * head_size, p->dim);
         ptr += w->wk.size();
 
-        w->wv = tensor3d_view(ptr, n_layers, p->n_kv_heads * head_size, p->dim);
+        w->wv = tensor3d_view(ptr, p->n_layers, p->n_kv_heads * head_size, p->dim);
         ptr += w->wv.size();
 
-        w->wo = tensor3d_view(ptr, n_layers, p->n_heads * head_size, p->dim);
+        w->wo = tensor3d_view(ptr, p->n_layers, p->n_heads * head_size, p->dim);
         ptr += w->wo.size();
 
-        w->w1 = tensor3d_view(ptr, n_layers, p->hidden_dim, p->dim);
+        w->w1 = tensor3d_view(ptr, p->n_layers, p->hidden_dim, p->dim);
         ptr += w->w1.size();
 
-        w->w2 = tensor3d_view(ptr, n_layers, p->dim, p->hidden_dim);
+        w->w2 = tensor3d_view(ptr, p->n_layers, p->dim, p->hidden_dim);
         ptr += w->w2.size();
 
-        w->w3 = tensor3d_view(ptr, n_layers, p->hidden_dim, p->dim);
+        w->w3 = tensor3d_view(ptr, p->n_layers, p->hidden_dim, p->dim);
         ptr += w->w3.size();
 
         // skip RoPE
@@ -100,13 +97,42 @@ static void memory_map_weights(MatrixTransformerWeights<T> *w, Config *p, const 
             ptr += w->wcls.size();
         }
     } else {
+        w->rms_att_weight = matrix_view(ptr, p->n_layers, p->dim);
+        ptr += w->rms_att_weight.size();
 
+        w->rms_ffn_weight = matrix_view(ptr, p->n_layers, p->dim);
+        ptr += w->rms_ffn_weight.size();
+
+        w->rms_final_weight = vector_view(ptr, p->dim);
+        ptr += w->rms_final_weight.size();
+
+        auto void_ptr = reinterpret_cast<void*>(ptr);
+        w->q_tokens = init_quantized_matrix<T>(&void_ptr, GS, p->vocab_size, p->dim);
+
+        w->token_embedding_table_buffer_.resize(p->vocab_size * p->dim);
+        w->token_embedding_table = matrix_view(w->token_embedding_table_buffer_.data(), p->vocab_size, p->dim);
+
+        dequantize(w->q_tokens, w->token_embedding_table, GS, p->vocab_size * p->dim);
+
+        w->wq = init_quantized_tensors<T>(&void_ptr, GS, p->n_layers, p->n_heads * head_size, p->dim);
+        w->wk = init_quantized_tensors<T>(&void_ptr, GS, p->n_layers, p->n_kv_heads * head_size, p->dim);
+        w->wv = init_quantized_tensors<T>(&void_ptr, GS, p->n_layers, p->n_kv_heads * head_size, p->dim);
+        w->wo = init_quantized_tensors<T>(&void_ptr, GS, p->n_layers, p->n_heads * head_size, p->dim);
+
+        w->w1 = init_quantized_tensors<T>(&void_ptr, GS, p->n_layers, p->hidden_dim, p->dim);
+        w->w2 = init_quantized_tensors<T>(&void_ptr, GS, p->n_layers, p->dim, p->hidden_dim);
+        w->w3 = init_quantized_tensors<T>(&void_ptr, GS, p->n_layers, p->hidden_dim, p->dim);
+
+        if (shared_weights) {
+            w->wcls = w->q_tokens;
+        } else {
+            w->q_tokens = init_quantized_matrix<T>(&void_ptr, GS, p->vocab_size, p->dim);
+        }
     }
 }
 
 template <typename T>
-static void read_config(const char *binary_filename, Config *config, int *fd, int *version, ssize_t *file_size, int* GS, char **data,
-                        MatrixTransformerWeights<T> *weights) {
+void read_config(const char *binary_filename, Config *config, int *fd, int *version, ssize_t *file_size, int* GS, char **data,MatrixTransformerWeights<T> *weights) {
     FILE *file = fopen(binary_filename, "rb");
 
     if (!file) {

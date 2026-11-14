@@ -5,10 +5,10 @@
 #include "model-quantization.hpp"
 
 template <typename T>
-QuantizedTensor3D<T> init_quantized_tensors(T **ptr, const int* GS, const int n, const int rows, const int cols) {
+QuantizedTensor3D<T> init_quantized_tensors(T **ptr, const int GS, const int n, const int rows, const int cols) {
     QuantizedTensor3D<T> quantized_tensors;
     const size_t size_each = rows * cols;
-    const size_t gs_step = size_each / *GS;
+    const size_t gs_step = size_each / GS;
 
     quantized_tensors.q_buffer.resize(n * size_each);
     quantized_tensors.s_buffer.resize(n * gs_step);
@@ -34,10 +34,10 @@ QuantizedTensor3D<T> init_quantized_tensors(T **ptr, const int* GS, const int n,
 }
 
 template <typename T>
-QuantizedMatrix<T> init_quantized_matrix(T **ptr, const int* GS, const int rows, const int cols) {
+QuantizedMatrix<T> init_quantized_matrix(T **ptr, const int GS, const int rows, const int cols) {
     QuantizedMatrix<T> quantized_tensors;
     const size_t size_each = rows * cols;
-    const size_t gs_step = size_each / *GS;
+    const size_t gs_step = size_each / GS;
 
     quantized_tensors.q_buffer.resize(size_each);
     quantized_tensors.s_buffer.resize(gs_step);
@@ -61,31 +61,28 @@ QuantizedMatrix<T> init_quantized_matrix(T **ptr, const int* GS, const int rows,
 }
 
 template <typename T>
-void dequantize(QuantizedMatrix<T> qx, vector_view x, const int* GS, const int n) {
-    const float* qx_q_pointer = qx.q.data_handle(); // quantized weights pointer
+void dequantize(QuantizedMatrix<T> qx, const vector_view x, const int GS, const int n) { // check it function, its may be incorrect
+    const T* qx_q_pointer = qx.q.data_handle(); // quantized weights pointer
     const float* qx_s_pointer = qx.s.data_handle(); // scale weights pointer
 
     float* x_pointer = x.data_handle();
+
+    using q_cast = simd_exp::native_simd<float>;
 
     size_t j = 0;
 
     for (; j + simd_size <= n; j += simd_size) {
         simd_exp::native_simd<T> qx_q_vec;
-        simd_exp::native_simd<T> qx_s_vec;
-
-        simd_exp::native_simd<float> x_vec;
+        simd_exp::native_simd<float> qx_s_vec(qx_s_pointer[j / GS]);
 
         qx_q_vec.copy_from(qx_q_pointer + j, simd_exp::element_aligned);
-        qx_s_vec.copy_from(qx_s_pointer + (j / *GS), simd_exp::element_aligned);
 
-        x_vec.copy_from(x_pointer + j, simd_exp::element_aligned);
-
-        x_vec = qx_q_vec * qx_s_vec;
+        simd_exp::native_simd<float> x_vec = simd_exp::static_simd_cast<q_cast>(qx_q_vec) * qx_s_vec;
 
         x_vec.copy_to(x_pointer + j, simd_exp::element_aligned);
     }
 
     for (; j < n; ++j) {
-        x_pointer[j] = qx_q_pointer[j] * qx_s_pointer[j];
+        x_pointer[j] = qx_q_pointer[j] * qx_s_pointer[j / GS];
     }
 }

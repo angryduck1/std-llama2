@@ -9,11 +9,8 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <sys/mman.h>
-#include <vector>
-#include <mdspan>
 #include <cstring>
 #include <iostream>
-#include <vector>
 
 #include "model-quantization.hpp"
 
@@ -34,7 +31,10 @@ struct MatrixTransformerWeights {
 
     // token embedding table
     matrix_view_t token_embedding_table; // (vocab_size, dim)
-    // weights for rmsnorms
+    matrix_view_t q_tokens; // (vocab_size, dim) only for quantization!
+    std::vector<float> token_embedding_table_buffer_; // only for quantization!
+
+    // weights for rmsnorm
     matrix_view rms_att_weight; // (layer, dim) rmsnorm weights
     matrix_view rms_ffn_weight; // (layer, dim)
     // weights for matmuls. note dim == n_heads * head_size
@@ -81,8 +81,10 @@ struct RunState {
     matrix_view fci; // (seq_len, dim) sin y
 };
 
-static void read_config(const char* binary_filename, Config* config, int* fd, int* version, ssize_t* file_size, int* GS, char** data, MatrixTransformerWeights<> *weights); // v0 and v1 only
-static void memory_map_weights(MatrixTransformerWeights<> *w, Config* p, int* version, const int* GS, float* ptr, int shared_weights);
+template <typename T>
+void read_config(const char *binary_filename, Config *config, int *fd, int *version, ssize_t *file_size, int* GS, char **data, MatrixTransformerWeights<T> *weights); // now maybe v0 v1 v2
+
+static void memory_map_weights(MatrixTransformerWeights<> *w, Config* p, int* version, int GS, float* ptr, int shared_weights);
 void mun_map_weights(char *data, const ssize_t *file_size, const int* fd);
 void fill_run_state(RunState* s, Config* p);
 

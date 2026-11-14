@@ -454,7 +454,8 @@ static void swi_glu(const vector_view hb, const vector_view hb2, const int d) {
     }
 }
 
-void forward(const Config *p, const MatrixTransformerWeights *w, RunState *s, const int head_size, const int kv_dim, const int kv_mul, const int token, const int pos) {
+template <typename T>
+void forward(const Config *p, const MatrixTransformerWeights<T> *w, RunState *s, const int head_size, const int kv_dim, const int kv_mul, const int token, const int pos) {
     const auto x_embedding = std::submdspan(w->token_embedding_table, token, std::full_extent);
 
     #pragma omp single

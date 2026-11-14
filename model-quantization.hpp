@@ -5,11 +5,7 @@
 #ifndef SINFERENCE_MODEL_QUANTIZATION_HPP
 #define SINFERENCE_MODEL_QUANTIZATION_HPP
 
-#include "model-engine.hpp"
-
-using vector_view = std::mdspan<float, std::dextents<size_t, 1>>;
-using matrix_view = std::mdspan<float, std::dextents<size_t, 2>>;
-using tensor3d_view = std::mdspan<float, std::dextents<size_t, 3>>;
+#include "model-simd.hpp"
 
 // btw, yes, i don't like templates, but need use them... to understand this, read code below carefully.
 template <typename T>
@@ -50,12 +46,12 @@ struct TensorTrait<int8_t> {
 };
 
 template <typename T>
-QuantizedTensor3D<T> init_quantized_tensors(T **ptr, const int* GS, int n, int rows, int cols);
+QuantizedTensor3D<T> init_quantized_tensors(T **ptr, int GS, int n, int rows, int cols);
 
 template <typename T>
-QuantizedMatrix<T> init_quantized_matrix(T **ptr, const int* GS, int rows, int cols);
+QuantizedMatrix<T> init_quantized_matrix(T **ptr, int GS, int rows, int cols);
 
 template <typename T>
-void dequantize(QuantizedMatrix<T> qx, vector_view x, const int* GS, int n);
+void dequantize(QuantizedMatrix<T> qx, vector_view x, int GS, int n);
 
 #endif //SINFERENCE_MODEL_QUANTIZATION_HPP

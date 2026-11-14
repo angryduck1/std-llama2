@@ -14,10 +14,10 @@ int main(int argc, char *argv[]) {
         exit(EXIT_FAILURE);
     }
 
-    auto config = std::make_unique<Config>();
-    auto weights = std::make_unique<MatrixTransformerWeights>();
-    auto run_state = std::make_unique<RunState>();
-    auto tokenizer_config = std::make_unique<Tokenizer>();
+    const auto config = std::make_unique<Config>();
+    const auto weights = std::make_unique<MatrixTransformerWeights<int8_t>>();
+    const auto run_state = std::make_unique<RunState>();
+    const auto tokenizer_config = std::make_unique<Tokenizer>();
 
     int fd = -1;
     int version = 0;
@@ -28,7 +28,7 @@ int main(int argc, char *argv[]) {
     const auto *binary_filename = argv[argc - 3];
     const auto *tokenizer_filename = argv[argc - 2];
 
-    read_config(binary_filename, config.get(), &fd, &version, &file_size, &data, weights.get());
+    read_config(binary_filename, config.get(), &fd, &version, &file_size, &GS, &data, weights.get());
     fill_run_state(run_state.get(), config.get());
     build_tokenizer(tokenizer_config.get(), tokenizer_filename, config->vocab_size);
 
@@ -56,7 +56,7 @@ int main(int argc, char *argv[]) {
 
 #pragma omp parallel
     while (pos < 255) {
-        forward(config.get(), weights.get(), run_state.get(), head_size, kv_dim, kv_mul, token, pos);
+        forward<int8_t>(config.get(), weights.get(), run_state.get(), head_size, kv_dim, kv_mul, token, pos);
 
 #pragma omp single
         {
