@@ -28,7 +28,7 @@ int main(int argc, char *argv[]) {
     const auto *binary_filename = argv[argc - 3];
     const auto *tokenizer_filename = argv[argc - 2];
 
-    read_config(binary_filename, config.get(), &fd, &version, &file_size, &GS, &data, weights.get());
+    read_config<int8_t>(binary_filename, config.get(), &fd, &version, &file_size, &GS, &data, weights.get());
     fill_run_state(run_state.get(), config.get());
     build_tokenizer(tokenizer_config.get(), tokenizer_filename, config->vocab_size);
 
