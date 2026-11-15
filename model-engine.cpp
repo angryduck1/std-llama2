@@ -512,3 +512,8 @@ void forward(const Config *p, const MatrixTransformerWeights<T> *w, RunState *s,
 
     matmul(s->logits, s->x, w->wcls, p->dim, p->vocab_size); // logits output (token probabilities)
 }
+
+template <>
+void forward<int8_t>(const Config *p, const MatrixTransformerWeights<int8_t> *w, RunState *s, int head_size, int kv_dim, int kv_mul, int token, int pos) {
+    // in future
+}

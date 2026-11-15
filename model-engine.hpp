@@ -24,4 +24,7 @@ void multi_head_attention(matrix_view att, matrix_view key_cache, matrix_view va
 template <typename T>
 void forward(const Config *p, const MatrixTransformerWeights<T> *w, RunState *s, int head_size, int kv_dim, int kv_mul, int token, int pos);
 
+template <>
+void forward<int8_t>(const Config *p, const MatrixTransformerWeights<int8_t> *w, RunState *s, int head_size, int kv_dim, int kv_mul, int token, int pos);
+
 #endif //SINFERENCE_MODEL_ENGINE_HPP
