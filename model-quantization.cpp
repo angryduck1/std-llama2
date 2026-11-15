@@ -27,10 +27,11 @@ QuantizedTensor3D<T> init_quantized_tensors(T **ptr, const int GS, const int n, 
 
     *ptr = reinterpret_cast<T*>(t_ptr);
 
-    quantized_tensors.q = tensor3d_view(quantized_tensors.q_buffer.data(), n, rows, cols);
-    quantized_tensors.s = QuantizedTensor3D<T>::scale_tensor3d_view_t(quantized_tensors.s_buffer.data(), n, gs_step);
+    quantized_tensors.q = typename QuantizedTensor3D<T>::quantized_tensor3d_view_t(quantized_tensors.q_buffer.data(), n, rows, cols);
+    quantized_tensors.s = matrix_view(quantized_tensors.s_buffer.data(), n, gs_step);
 
     return quantized_tensors;
+
 }
 
 template <typename T>
@@ -54,35 +55,24 @@ QuantizedMatrix<T> init_quantized_matrix(T **ptr, const int GS, const int rows, 
 
     *ptr = reinterpret_cast<T*>(t_ptr);
 
-    quantized_tensors.q = matrix_view(quantized_tensors.q_buffer.data(), rows, cols);
-    quantized_tensors.s = QuantizedMatrix<T>::scale_matrix_view_t(quantized_tensors.s_buffer.data(), gs_step);
+    quantized_tensors.q = typename QuantizedMatrix<T>::quantized_matrix_view_t(quantized_tensors.q_buffer.data(), rows, cols);
+    quantized_tensors.s = vector_view(quantized_tensors.s_buffer.data(), gs_step);
 
     return quantized_tensors;
 }
 
 template <typename T>
-void dequantize(QuantizedMatrix<T> qx, const vector_view x, const int GS, const int n) { // check it function, its may be incorrect
+void dequantize(QuantizedMatrix<T> qx, const matrix_view x, const int GS, const int n) { // check it function, its may be incorrect
     const T* qx_q_pointer = qx.q.data_handle(); // quantized weights pointer
     const float* qx_s_pointer = qx.s.data_handle(); // scale weights pointer
 
     float* x_pointer = x.data_handle();
 
-    using q_cast = simd_exp::native_simd<float>;
-
-    size_t j = 0;
-
-    for (; j + simd_size <= n; j += simd_size) {
-        simd_exp::native_simd<T> qx_q_vec;
-        simd_exp::native_simd<float> qx_s_vec(qx_s_pointer[j / GS]);
-
-        qx_q_vec.copy_from(qx_q_pointer + j, simd_exp::element_aligned);
-
-        simd_exp::native_simd<float> x_vec = simd_exp::static_simd_cast<q_cast>(qx_q_vec) * qx_s_vec;
-
-        x_vec.copy_to(x_pointer + j, simd_exp::element_aligned);
-    }
-
-    for (; j < n; ++j) {
+    for (size_t j = 0; j < n; ++j) {
         x_pointer[j] = qx_q_pointer[j] * qx_s_pointer[j / GS];
     }
 }
+
+template QuantizedTensor3D<int8_t> init_quantized_tensors<int8_t>(int8_t **, int, int, int, int);
+template QuantizedMatrix<int8_t>    init_quantized_matrix<int8_t>(int8_t **, int, int, int);
+template void dequantize<int8_t>(QuantizedMatrix<int8_t>, matrix_view, int, int);

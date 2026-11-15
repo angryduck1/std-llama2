@@ -10,24 +10,24 @@
 // btw, yes, i don't like templates, but need use them... to understand this, read code below carefully.
 template <typename T>
 struct QuantizedMatrix {
-    using scale_matrix_view_t = std::mdspan<float, std::dextents<size_t, 1>>;
+    using quantized_matrix_view_t = std::mdspan<T, std::dextents<size_t, 2>>;
 
     std::vector<T> q_buffer; // quantized weights vector buffer
-    std::vector<scale_matrix_view_t> s_buffer; // buffer weights vector buffer
+    std::vector<float> s_buffer; // buffer weights vector buffer
 
-    matrix_view q; // quantized weights
-    scale_matrix_view_t s; // scaling factors
+    quantized_matrix_view_t q; // quantized weights
+    vector_view s; // scaling factors
 };
 
 template <typename T>
 struct QuantizedTensor3D {
-    using scale_tensor3d_view_t = std::mdspan<float, std::dextents<size_t, 2>>;
+    using quantized_tensor3d_view_t = std::mdspan<T, std::dextents<size_t, 3>>;
 
     std::vector<T> q_buffer; // quantized weights vector buffer
-    std::vector<scale_tensor3d_view_t> s_buffer; // buffer weights vector buffer
+    std::vector<float> s_buffer; // buffer weights vector buffer
 
-    tensor3d_view q; // quantized weights
-    scale_tensor3d_view_t s; // scaling factors
+    quantized_tensor3d_view_t q; // quantized weights
+    matrix_view s; // scaling factors
 };
 
 template <typename T>
@@ -41,8 +41,8 @@ struct TensorTrait<float> {
 
 template <>
 struct TensorTrait<int8_t> {
-    using matrix_view_t = QuantizedMatrix<uint8_t>;
-    using tensor3d_view_t = QuantizedTensor3D<uint8_t>;
+    using matrix_view_t = QuantizedMatrix<int8_t>;
+    using tensor3d_view_t = QuantizedTensor3D<int8_t>;
 };
 
 template <typename T>
@@ -52,6 +52,6 @@ template <typename T>
 QuantizedMatrix<T> init_quantized_matrix(T **ptr, int GS, int rows, int cols);
 
 template <typename T>
-void dequantize(QuantizedMatrix<T> qx, vector_view x, int GS, int n);
+void dequantize(QuantizedMatrix<T> qx, matrix_view x, int GS, int n);
 
 #endif //SINFERENCE_MODEL_QUANTIZATION_HPP
