@@ -30,7 +30,7 @@ struct MatrixTransformerWeights {
     using tensor3d_view_t = typename TensorTrait<T>::tensor3d_view_t; // QuantizedTensor3D or tensor3d_view
 
     // token embedding table
-    matrix_view_t token_embedding_table; // (vocab_size, dim)
+    matrix_view token_embedding_table; // (vocab_size, dim)
     matrix_view_t q_tokens; // (vocab_size, dim) only for quantization!
     std::vector<float> token_embedding_table_buffer_; // only for quantization!
 
@@ -84,7 +84,9 @@ struct RunState {
 template <typename T>
 void read_config(const char *binary_filename, Config *config, int *fd, int *version, ssize_t *file_size, int* GS, char **data, MatrixTransformerWeights<T> *weights); // now maybe v0 v1 v2
 
-static void memory_map_weights(MatrixTransformerWeights<> *w, Config* p, int* version, int GS, float* ptr, int shared_weights);
+template <typename T>
+void memory_map_weights(MatrixTransformerWeights<T> *w, Config* p, int* version, int GS, float* ptr, int shared_weights);
+
 void mun_map_weights(char *data, const ssize_t *file_size, const int* fd);
 void fill_run_state(RunState* s, Config* p);
 
